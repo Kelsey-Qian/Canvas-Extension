@@ -1,26 +1,25 @@
 # Specification Document
 
-Please fill out this document to reflect your team's project. This is a living document and will need to be updated regularly. You may also remove any section to its own document (e.g. a separate standards and conventions document), however you must keep the header and provide a link to that other document under the header.
 
-Also, be sure to check out the Wiki for information on how to maintain your team's requirements.
+### Team Name
 
-## TeamName
+Team 19
 
 <!--The name of your team.-->
 
 ### Project Abstract
 
+Our project will redesign the Canvas UI in order to make Canvas easier to interact with and more useful for students. We are utizilizing the Canvas API and building a custom frontend to clean up clutter and prioritize useful features such as the calendar in order to become a functional hub for task management as well as finding assignments.
+
 <!--A one paragraph summary of what the software will do.-->
-
-This is an example paragraph written in markdown. You can use *italics*, **bold**, and other formatting options. You can also <u>use inline html</u> to format your text. The example sections included in this document are not necessarily all the sections you will want, and it is possible that you won't use all the one's provided. It is your responsibility to create a document that adequately conveys all the information about your project specifications and requirements.
-
-Please view this file's source to see `<!--comments-->` with guidance on how you might use the different sections of this document. 
 
 ### Customer
 
+The general customer for this product is a college student, whether at UW-Madison or elsewhere, who dislikes or struggles with the standard Canvas interface. Our design will better prioritze the most important features that students use such as the calendar and to-do list, and will serve as a much better hub for managing the student's workflow. Our specific customer for this product is our TA, Nick Boddy. This product will serve him by improving staff workflow tools, and providing a cleaner interface to publish materials and grade assignments.
+
 <!--A brief description of the customer for this software, both in general (the population who might eventually use such a system) and specifically for this document (the customer(s) who informed this document). Every project will have a customer from the CS506 instructional staff. Requirements should not be derived simply from discussion among team members. Ideally your customer should not only talk to you about requirements but also be excited later in the semester to use the system.-->
 
-### Specification
+## Specification
 
 <!--A detailed specification of the system. UML, or other diagrams, such as finite automata, or other appropriate specification formalisms, are encouraged over natural language.-->
 
@@ -30,229 +29,179 @@ Please view this file's source to see `<!--comments-->` with guidance on how you
 
 #### Technology Stack
 
-Here are some sample technology stacks that you can use for inspiration:
-
 ```mermaid
 flowchart RL
 subgraph Front End
-	A(Javascript: React)
+    A(Typescript, React)
 end
-	
+    
 subgraph Back End
-	B(Python: Django with \nDjango Rest Framework)
+    B(Java, SpringBoot)
 end
-	
+    
 subgraph Database
-	C[(MySQL)]
-end
-
-A <-->|"REST API"| B
-B <-->|Django ORM| C
-```
-
-```mermaid
-flowchart RL
-subgraph Front End
-	A(Javascript: Vue)
-end
-	
-subgraph Back End
-	B(Python: Flask)
-end
-	
-subgraph Database
-	C[(MySQL)]
-end
-
-A <-->|"REST API"| B
-B <-->|SQLAlchemy| C
-```
-
-```mermaid
-flowchart RL
-subgraph Front End
-	A(Javascript: Vue)
-end
-	
-subgraph Back End
-	B(Javascript: Express)
-end
-	
-subgraph Database
-	C[(MySQL)]
-end
-
-A <-->|"REST API"| B
-B <--> C
-```
-
-```mermaid
-flowchart RL
-subgraph Front End
-	A(Static JS, CSS, HTML)
-end
-	
-subgraph Back End
-	B(Java: SpringBoot)
-end
-	
-subgraph Database
-	C[(MySQL)]
-end
-
-A <-->|HTTP| B
-B <--> C
-```
-
-```mermaid
-flowchart RL
-subgraph Front End
-	A(Mobile App)
-end
-	
-subgraph Back End
-	B(Python: Django)
-end
-	
-subgraph Database
-	C[(MySQL)]
+    C[(MySQL)]
 end
 
 A <-->|REST API| B
-B <-->|Django ORM| C
+B <--> C
 ```
-
-
 
 #### Database
 
 ```mermaid
----
-title: Sample Database ERD for an Order System
----
 erDiagram
-    Customer ||--o{ Order : "placed by"
-    Order ||--o{ OrderItem : "contains"
-    Product ||--o{ OrderItem : "included in"
+    User ||--o{ UserPreference : "configures"
+    User ||--o{ Course : "has access to"
+    Course ||--o{ Assignment : "contains"
+    Course ||--o{ CustomTag : "labeled with"
 
-    Customer {
-        int customer_id PK
-        string name
-        string email
-        string phone
+    User {
+        int user_id PK
+        int canvas_id "External Canvas ID"
+        string full_name
+        string api_token "Encrypted"
+        datetime last_login
     }
 
-    Order {
-        int order_id PK
-        int customer_id FK
-        string order_date
-        string status
+    UserPreference {
+        int pref_id PK
+        int user_id FK
+        string theme "Dark/Light"
+        string dashboard_layout "Grid/List"
+        boolean notifications_enabled
     }
 
-    Product {
-        int product_id PK
-        string name
-        string description
-        decimal price
+    Course {
+        int local_course_id PK
+        int canvas_course_id "External ID"
+        string course_name
+        string course_code
+        datetime last_synced "For API Refresh"
     }
 
-    OrderItem {
-        int order_item_id PK
-        int order_id FK
-        int product_id FK
-        int quantity
+    Assignment {
+        int local_assign_id PK
+        int local_course_id FK
+        string title
+        datetime due_date
+        float points_possible
+        string status "Submitted/Missing"
     }
 ```
 
 #### Class Diagram
 
 ```mermaid
----
-title: Sample Class Diagram for Animal Program
----
 classDiagram
-    class Animal {
-        - String name
-        + Animal(String name)
-        + void setName(String name)
-        + String getName()
-        + void makeSound()
+    class CanvasService {
+        +String apiUrl
+        +String apiToken
+        +getCourses()
+        +getAssignments(courseId)
     }
-    class Dog {
-        + Dog(String name)
-        + void makeSound()
+
+    class CourseController {
+        -CanvasService canvasService
+        +getAllCourses()
+        +getCourseDetails(id)
     }
-    class Cat {
-        + Cat(String name)
-        + void makeSound()
+
+    class Course {
+        -int id
+        -String name
+        -String term
+        -List~Assignment~ assignments
     }
-    class Bird {
-        + Bird(String name)
-        + void makeSound()
-    }
-    Animal <|-- Dog
-    Animal <|-- Cat
-    Animal <|-- Bird
+
+    CourseController --> CanvasService : uses
+    CanvasService ..> Course : returns
 ```
 
 #### Flowchart
 
 ```mermaid
----
-title: Sample Program Flowchart
----
 graph TD;
-    Start([Start]) --> Input_Data[/Input Data/];
-    Input_Data --> Process_Data[Process Data];
-    Process_Data --> Validate_Data{Validate Data};
-    Validate_Data -->|Valid| Process_Valid_Data[Process Valid Data];
-    Validate_Data -->|Invalid| Error_Message[/Error Message/];
-    Process_Valid_Data --> Analyze_Data[Analyze Data];
-    Analyze_Data --> Generate_Output[Generate Output];
-    Generate_Output --> Display_Output[/Display Output/];
-    Display_Output --> End([End]);
-    Error_Message --> End;
+    Start([Start]) --> Auth{Has Valid Token?};
+    
+    %% Authentication Phase
+    Auth -- No --> Login[/Prompt for Login/API Key/];
+    Login --> Validate[Validate with Canvas API];
+    Validate -- Invalid --> Error_Msg[/Show Error Message/];
+    Error_Msg --> Login;
+    
+    %% Data Fetching Phase
+    Auth -- Yes --> Fetch_Data[Spring Boot Requests Data];
+    Validate -- Valid --> Fetch_Data;
+    
+    Fetch_Data --> Parallel_Load{Load Data Sources};
+    
+    %% Parallel Processing
+    Parallel_Load -->|External| Canvas_API[Fetch Courses from Canvas];
+    Parallel_Load -->|Local| DB[Fetch Custom Settings from MySQL];
+    
+    %% Data Merging & UI
+    Canvas_API --> Merge_Data[Merge Data & Apply Filters];
+    DB --> Merge_Data;
+    
+    Merge_Data --> Render_UI[/Render React Dashboard/];
+    
+    %% User Interaction
+    Render_UI --> Interaction{User Action};
+    Interaction -- View Course --> Fetch_Course[Load Course Details];
+    Interaction -- Logout --> End([End Session]);
+    
+    Fetch_Course --> Render_UI;
 ```
 
 #### Behavior
 
 ```mermaid
 ---
-title: Sample State Diagram For Coffee Application
+title: State Diagram for Student Access
 ---
 stateDiagram
-    [*] --> Ready
-    Ready --> Brewing : Start Brewing
-    Brewing --> Ready : Brew Complete
-    Brewing --> WaterLowError : Water Low
-    WaterLowError --> Ready : Refill Water
-    Brewing --> BeansLowError : Beans Low
-    BeansLowError --> Ready : Refill Beans
+    [*] --> LoggedOut
+    
+    LoggedOut --> Authenticating : Click Login
+    Authenticating --> Dashboard : Valid Credentials
+    Authenticating --> LoggedOut : Invalid Credentials
+    
+    state Dashboard {
+        [*] --> ViewCourses
+        ViewCourses --> ViewAssignment : Select Course
+        ViewAssignment --> ViewCourses : Back
+    }
+    
+    Dashboard --> LoggedOut : Click Logout
 ```
 
 #### Sequence Diagram
 
 ```mermaid
 sequenceDiagram
+    participant UI as React Frontend
+    participant App as Spring Boot Backend
+    participant DB as MySQL (Local)
+    participant Canvas as External Canvas API
 
-participant ReactFrontend
-participant DjangoBackend
-participant MySQLDatabase
-
-ReactFrontend ->> DjangoBackend: HTTP Request (e.g., GET /api/data)
-activate DjangoBackend
-
-DjangoBackend ->> MySQLDatabase: Query (e.g., SELECT * FROM data_table)
-activate MySQLDatabase
-
-MySQLDatabase -->> DjangoBackend: Result Set
-deactivate MySQLDatabase
-
-DjangoBackend -->> ReactFrontend: JSON Response
-deactivate DjangoBackend
+    Note over UI, App: User requests "Dashboard"
+    UI->>App: GET /api/courses
+    
+    activate App
+    App->>DB: Check for User Token/Preferences
+    DB-->>App: Return Token
+    
+    App->>Canvas: GET https://canvas.instructure.com/api/v1/courses
+    activate Canvas
+    Canvas-->>App: Return JSON (Courses)
+    deactivate Canvas
+    
+    App-->>UI: Return Formatted Course List
+    deactivate App
 ```
 
-### Standards & Conventions
+## Standards & Conventions
 
 <!--This is a link to a seperate coding conventions document / style guide-->
 [Style Guide & Conventions](STYLE.md)
