@@ -10,6 +10,7 @@ yarn-error.log*
 # React Build
 /build
 /dist
+frontend/build
 
 # TypeScript
 *.tsbuildinfo
@@ -39,6 +40,7 @@ target/
 # Docker
 .dockerignore
 docker-compose.override.yml
+!frontend/.dockerignore
 
 # Postman
 *.postman_environment.json
