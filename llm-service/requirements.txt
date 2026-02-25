@@ -1,0 +1,26 @@
+# FastAPI and Server
+fastapi==0.109.0
+uvicorn[standard]==0.27.0
+pydantic==2.5.3
+pydantic-settings==2.1.0
+
+# HTTP Client
+httpx==0.26.0
+
+# Environment Variables
+python-dotenv==1.0.0
+
+# LLM Integration (Will use LangChain - uncomment when needed)
+# openai==1.10.0  # For OpenAI API
+# anthropic==0.8.1  # For Anthropic Claude API
+# langchain==0.1.0  # For LangChain framework
+# langchain-openai==0.0.2  # LangChain + OpenAI
+# langchain-anthropic==0.0.1  # LangChain + Anthropic
+
+# Database (Optional)
+# sqlalchemy==2.0.25
+# psycopg2-binary==2.9.9  # PostgreSQL
+# redis==5.0.1  # Redis for caching
+
+# Utilities
+python-multipart==0.0.6  # File upload support
