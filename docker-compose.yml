@@ -65,10 +65,18 @@ services:
       HOST: 0.0.0.0
       PORT: 8001
       SPRING_BOOT_URL: http://backend:8080
+      MYSQL_HOST: db
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-chatbot_db}
+      MYSQL_USER: ${MYSQL_USER:-chatbot_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-chatbot_pass}
       LLM_API_KEY: ${LLM_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      db:
+        condition: service_healthy
     networks:
       - chatbot-network
     healthcheck:

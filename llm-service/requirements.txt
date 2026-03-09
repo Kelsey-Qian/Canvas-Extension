@@ -17,8 +17,10 @@ python-dotenv==1.0.0
 # langchain-openai==0.0.2  # LangChain + OpenAI
 # langchain-anthropic==0.0.1  # LangChain + Anthropic
 
-# Database (Optional)
-# sqlalchemy==2.0.25
+# Database
+sqlalchemy==2.0.25
+pymysql==1.1.0  # MySQL driver
+cryptography==42.0.0  # Required for pymysql
 # psycopg2-binary==2.9.9  # PostgreSQL
 # redis==5.0.1  # Redis for caching
 
