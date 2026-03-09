@@ -54,3 +54,6 @@ logs/
 .idea/
 *.iml
 .vscode/
+
+# OMX
+.omx/
