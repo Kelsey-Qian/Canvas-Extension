@@ -1,41 +1,41 @@
 {
-        "name": "Canvas Extension",
-        // V3 is standard required by Chrome
-        "manifest_version":3,
-        // used for updates, chrome checks when determining if there is new version
-        "version": "1.0",
-        "description": "Improve Canvas user experience."
-        // allows the extension to access certain Chrome APIs
-        "permissions": [
-                // allows saving and retrieving data like user settings/prefs
-                "storage",
-                // Allows the extension to interact w the active tab the user is viewing
-                "activeTab",
-                // Allows scripts to be injected into webpages dynamically
-                "scripting"
-        ],
-        // specify which websites the extension is allowed to interact with
-        "host_permissions": [
-                "://*.instructure.com/*"
-        ],
-        // TODO ACTION
-        // Content scripts that run on webpages
-        "content_scripts": [
-                {
-                        // define which URLs the content scripts should run on
-                        "matches": ["*://*.instructure.com/*"],
-                        // js files that will be injected into that page
-                        "js": ["content.js"],
-                        // CSS files to be injected into page
-                        "css": ["styles.css"]
-                }
-        ],
-
-        // TODO: TBD if we need
-        // Backgroud scripts run independently of webpages
-        // in v3 they must be service works
-        // can be used to handle events like installation , messaging etc
-
+  "manifest_version": 3,
+  "name": "Canvas Extension",
+  "version": "0.1.0",
+  "description": "Project 19 Chrome extension scaffold for Canvas.",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Canvas Extension",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "images/icon-16.png",
+      "32": "images/icon-32.png",
+      "48": "images/icon-48.png",
+      "128": "images/icon-128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.instructure.com/*",
+        "https://canvas.wisc.edu/*"
+      ],
+      "js": [
+        "scripts/react.production.min.js",
+        "scripts/content.js"
+      ]
+    }
+  ],
+  "host_permissions": [
+    "https://*.instructure.com/*",
+    "https://canvas.wisc.edu/*"
+  ],
+  "icons": {
+    "16": "images/icon-16.png",
+    "32": "images/icon-32.png",
+    "48": "images/icon-48.png",
+    "128": "images/icon-128.png"
+  }
 }
-
-
