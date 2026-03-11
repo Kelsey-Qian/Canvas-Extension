@@ -23,6 +23,15 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+  
+  # Selenium for JUnit testing
+  selenium-chrome:
+    image: selenium/standalone-chromium:latest
+    ports:
+      - "4444:4444"
+    volumes:
+      - ./chrome-extension:/extension
+    shm_size: 2gb
 
   # Spring Boot Backend
   backend:
