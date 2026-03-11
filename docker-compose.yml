@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # MySQL Database
   db:
@@ -24,6 +22,26 @@ services:
       timeout: 5s
       retries: 5
 
+  db-bootstrap:
+    image: mysql:8.0
+    container_name: chatbot-db-bootstrap
+    restart: "no"
+    environment:
+      MYSQL_HOST: db
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-chatbot_db}
+      MYSQL_USER: ${MYSQL_USER:-chatbot_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-chatbot_pass}
+    volumes:
+      - ./init-db:/schema:ro
+      - ./scripts:/scripts:ro
+    command: ["sh", "/scripts/bootstrap-db.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - chatbot-network
+
   # Spring Boot Backend
   backend:
     build:
@@ -38,11 +56,25 @@ services:
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-chatbot_user}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-chatbot_pass}
       LLM_SERVICE_URL: http://llm-service:8001
+      CANVAS_API_BASE_URL: ${CANVAS_API_BASE_URL:-https://canvas.wisc.edu/api/v1}
+      CANVAS_API_TOKEN: ${CANVAS_API_TOKEN:-ASKTAFORTOKEN}
+      APP_DEFAULT_USER_EMAIL: ${APP_DEFAULT_USER_EMAIL:-demo-user@example.com}
+      APP_MAIL_ENABLED: ${APP_MAIL_ENABLED:-false}
+      APP_REMINDERS_POLL_MS: ${APP_REMINDERS_POLL_MS:-60000}
+      APP_REMINDERS_DISPATCH_MS: ${APP_REMINDERS_DISPATCH_MS:-90000}
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
     depends_on:
-      db:
-        condition: service_healthy
+      db-bootstrap:
+        condition: service_completed_successfully
       llm-service:
         condition: service_healthy
+      mailpit:
+        condition: service_started
     networks:
       - chatbot-network
     healthcheck:
@@ -65,10 +97,18 @@ services:
       HOST: 0.0.0.0
       PORT: 8001
       SPRING_BOOT_URL: http://backend:8080
+      MYSQL_HOST: db
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-chatbot_db}
+      MYSQL_USER: ${MYSQL_USER:-chatbot_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-chatbot_pass}
       LLM_API_KEY: ${LLM_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      db-bootstrap:
+        condition: service_completed_successfully
     networks:
       - chatbot-network
     healthcheck:
@@ -88,9 +128,19 @@ services:
     ports:
       - "3000:80"
     environment:
-      REACT_APP_API_URL: http://localhost:8080
+      VITE_API_URL: http://localhost:8080
     depends_on:
       - backend
+    networks:
+      - chatbot-network
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: chatbot-mailpit
+    restart: always
+    ports:
+      - "1025:1025"
+      - "8025:8025"
     networks:
       - chatbot-network
 
