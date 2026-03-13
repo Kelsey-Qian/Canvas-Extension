@@ -3,9 +3,24 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 import uvicorn
+import os
 
 from app.database import get_db, engine
 from app.api.routes.chat import router as chat_router
+from app.core.config import settings
+
+# Initialize LangSmith tracing
+if settings.langsmith_tracing and settings.langsmith_tracing.lower() == "true":
+    if settings.langsmith_api_key:
+        os.environ["LANGCHAIN_TRACING_V2"] = "true"
+        os.environ["LANGCHAIN_API_KEY"] = settings.langsmith_api_key
+        if settings.langsmith_project:
+            os.environ["LANGCHAIN_PROJECT"] = settings.langsmith_project
+        print(f"LangSmith tracing enabled for project: {settings.langsmith_project}")
+    else:
+        print("Warning: LANGSMITH_TRACING is enabled but LANGSMITH_API_KEY is not set")
+else:
+    print("LangSmith tracing is disabled")
 
 app = FastAPI(
     title="LLM Chatbot Service",
