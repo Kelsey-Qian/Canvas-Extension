@@ -3,7 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 import uvicorn
+
 from app.database import get_db, engine
+from app.api.routes.chat import router as chat_router
 
 app = FastAPI(
     title="LLM Chatbot Service",
@@ -11,14 +13,16 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# CORS configuration for communication with Spring Boot server
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Specify specific origins in production
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(chat_router)
 
 @app.get("/")
 async def root():
@@ -33,9 +37,7 @@ async def health_check():
 
 @app.get("/db/test")
 async def test_database_connection(db: Session = Depends(get_db)):
-    """Test database connection"""
     try:
-        # Execute a simple query to test connection
         result = db.execute(text("SELECT 1"))
         db.commit()
         return {
@@ -51,13 +53,10 @@ async def test_database_connection(db: Session = Depends(get_db)):
 
 @app.get("/db/info")
 async def database_info(db: Session = Depends(get_db)):
-    """Get database information"""
     try:
-        # Get database version
         result = db.execute(text("SELECT VERSION()"))
         version = result.scalar()
 
-        # Get current database name
         result = db.execute(text("SELECT DATABASE()"))
         database_name = result.scalar()
 
