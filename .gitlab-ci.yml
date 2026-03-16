@@ -17,7 +17,7 @@ build-job:
   artifacts:
     # passes compiled target folder for testing
     paths:
-      - target/
+      - backend/target/
     expire_in: 1 hour
 
 # unit test stage
@@ -34,7 +34,7 @@ unit-test-job:
     expire_in: 30 days
     paths:
       # default maven path for testing reports
-      - target/surefire-reports/ 
+      - backend/target/surefire-reports/ 
 
 # linting stage 
 lint-test-job:   
