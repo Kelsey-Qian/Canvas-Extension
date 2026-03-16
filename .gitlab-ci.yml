@@ -10,6 +10,8 @@ build-job:
   stage: build
   script:
     - echo "Compiling the Java code..."
+    # navigates to backend since that is where our test file is (change this maybe?)
+    - cd backend
     # -Dskip skips our testing during build stage to save time
     - mvn clean package -DskipTests 
   artifacts:
@@ -25,6 +27,7 @@ unit-test-job:
     - cs506
   script:
     - echo "Running JUnit and Selenium tests..."
+    - cd backend
     - mvn test
   artifacts:
     when: always
@@ -38,5 +41,6 @@ lint-test-job:
   stage: test    
   script:
     - echo "Running Checkstyle or standard linting..."
+    - cd backend
     # placeholder until linting is complete (mvn checkstyle:check)
     - echo "No lint issues found."
