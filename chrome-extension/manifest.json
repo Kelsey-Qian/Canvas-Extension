@@ -8,7 +8,7 @@
   },
   "action": {
     "default_title": "Canvas Extension",
-    "default_popup": "popup/popup.html",
+    "default_popup": "scripts/dashboard/dashboard.html",
     "default_icon": {
       "16": "images/icon-16.png",
       "32": "images/icon-32.png",
