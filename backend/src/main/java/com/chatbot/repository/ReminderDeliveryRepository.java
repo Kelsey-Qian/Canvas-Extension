@@ -7,7 +7,13 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+/**
+ * Repository for scheduled reminder deliveries.
+ */
 public interface ReminderDeliveryRepository extends JpaRepository<ReminderDelivery, Long> {
+    /**
+     * Looks up an existing reminder delivery for a specific rule and todo pair.
+     */
     Optional<ReminderDelivery> findByReminderRuleIdAndTodoItemId(Long reminderRuleId, Long todoItemId);
 
     /**
@@ -22,20 +28,14 @@ public interface ReminderDeliveryRepository extends JpaRepository<ReminderDelive
     );
 
     /**
-     * Finds popup reminders for one user that should already be shown now.
-     *
-     * These reminders are limited to one user, one channel,
-     * and reminder times that are earlier than or equal to the given time.
+     * Returns due reminder deliveries for a user and delivery channel.
      */
     List<ReminderDelivery> findByReminderRuleUserIdAndReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
             Long userId, String channel, LocalDateTime threshold
     );
 
     /**
-     * Finds reminders for one channel that are ready to be sent now.
-     *
-     * These reminders must be earlier than or equal to the given time
-     * and must not have been handled yet.
+     * Returns due reminder deliveries for a delivery channel across users.
      */
     List<ReminderDelivery> findByReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
             String channel, LocalDateTime threshold

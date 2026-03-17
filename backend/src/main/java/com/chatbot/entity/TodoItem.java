@@ -12,6 +12,9 @@ import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
 
+/**
+ * Represents a user task, either standalone or linked to a course assignment.
+ */
 @Entity
 @Table(name = "todo_item")
 public class TodoItem extends BaseTimeEntity {

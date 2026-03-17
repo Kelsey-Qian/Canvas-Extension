@@ -13,6 +13,9 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+/**
+ * Stores cached Canvas assignment data for a specific course.
+ */
 @Entity
 @Table(name = "assignment")
 public class Assignment extends BaseTimeEntity {

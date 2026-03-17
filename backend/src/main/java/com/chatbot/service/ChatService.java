@@ -25,6 +25,9 @@ import org.springframework.web.client.RestTemplate;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Persists chat history and bridges backend chat requests to the LLM service.
+ */
 @Service
 public class ChatService {
 
@@ -54,6 +57,11 @@ public class ChatService {
         this.llmServiceUrl = llmServiceUrl;
     }
 
+    /**
+     * Returns persisted chat sessions for the current default user.
+     *
+     * @return chat sessions with their stored transcripts
+     */
     @Transactional(readOnly = true)
     public List<ChatSessionResponse> getSessions() {
         AppUser user = currentUserService.getDefaultUser();
@@ -63,6 +71,13 @@ public class ChatService {
                 .toList();
     }
 
+    /**
+     * Stores a user message, requests an assistant reply, and returns the
+     * refreshed transcript.
+     *
+     * @param request chat payload from the client
+     * @return reply plus transcript for the active session
+     */
     @Transactional
     public ChatReplyResponse sendMessage(ChatRequest request) {
         AppUser user = currentUserService.getDefaultUser();
@@ -97,6 +112,9 @@ public class ChatService {
         );
     }
 
+    /**
+     * Finds an existing session or creates a new one for the request context.
+     */
     private ChatSession resolveSession(ChatRequest request, AppUser user) {
         if (request.sessionId() != null) {
             return chatSessionRepository.findById(request.sessionId())
@@ -118,6 +136,10 @@ public class ChatService {
         return chatSessionRepository.save(session);
     }
 
+    /**
+     * Calls the external LLM service and falls back to a local placeholder
+     * response if the service is unavailable.
+     */
     private Map<String, Object> getLlmReply(ChatRequest request, ChatSession session) {
         try {
             HttpHeaders headers = new HttpHeaders();
@@ -152,6 +174,9 @@ public class ChatService {
         );
     }
 
+    /**
+     * Maps a session entity into the API response shape.
+     */
     private ChatSessionResponse toSessionResponse(ChatSession session) {
         return new ChatSessionResponse(
                 session.getId(),
@@ -166,6 +191,9 @@ public class ChatService {
         );
     }
 
+    /**
+     * Maps a stored chat message into a lightweight transcript entry.
+     */
     private ChatTranscriptMessage toTranscript(ChatMessage message) {
         return new ChatTranscriptMessage(
                 message.getId(),
@@ -175,6 +203,9 @@ public class ChatService {
         );
     }
 
+    /**
+     * Safely serializes values that are stored as JSON text.
+     */
     private String writeJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);

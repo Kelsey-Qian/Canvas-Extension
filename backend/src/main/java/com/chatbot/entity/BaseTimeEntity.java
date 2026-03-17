@@ -7,6 +7,10 @@ import jakarta.persistence.PreUpdate;
 
 import java.time.LocalDateTime;
 
+/**
+ * Shared timestamp fields for entities backed by tables with
+ * {@code created_at} and {@code updated_at} columns.
+ */
 @MappedSuperclass
 public abstract class BaseTimeEntity {
 

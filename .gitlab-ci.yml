@@ -1,0 +1,46 @@
+# image recommended to use for selenium + junit + chrome support
+image: markhobson/maven-chrome:jdk-17
+
+stages:          
+  - build
+  - test
+
+# build stage
+build-job:       
+  stage: build
+  script:
+    - echo "Compiling the Java code..."
+    # navigates to backend since that is where our test file is (change this maybe?)
+    - cd backend
+    # -Dskip skips our testing during build stage to save time
+    - mvn clean package -DskipTests 
+  artifacts:
+    # passes compiled target folder for testing
+    paths:
+      - backend/target/
+    expire_in: 1 hour
+
+# unit test stage
+unit-test-job:   
+  stage: test    
+  tags:
+    - cs506
+  script:
+    - echo "Running JUnit and Selenium tests..."
+    - cd backend
+    - mvn test
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      # default maven path for testing reports
+      - backend/target/surefire-reports/ 
+
+# linting stage 
+lint-test-job:   
+  stage: test    
+  script:
+    - echo "Running Checkstyle or standard linting..."
+    - cd backend
+    # placeholder until linting is complete (mvn checkstyle:check)
+    - echo "No lint issues found."

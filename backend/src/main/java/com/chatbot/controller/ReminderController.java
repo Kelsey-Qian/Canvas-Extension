@@ -12,15 +12,10 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * This controller exposes reminder endpoints for the browser extension.
+ * Exposes reminder endpoints used by the extension client.
  *
- * The controller does not build reminder data by itself.
- * It receives an HTTP request, calls {@link ReminderService},
- * and returns the result to the client.
- *
- * In this file, there are two main jobs:
- * return popup reminders that should show now,
- * and mark one popup reminder as handled when the user dismisses it.
+ * This controller returns popup reminders that should be shown now
+ * and lets the client dismiss one popup reminder after the user handles it.
  */
 @RestController
 @RequestMapping("/api/reminders")
@@ -39,15 +34,9 @@ public class ReminderController {
     }
 
     /**
-     * Returns popup reminders whose reminder time has already passed.
+     * Returns popup reminders that are already due for the current user.
      *
-     * This endpoint is used when the extension wants to know
-     * which reminder popups should be visible right now.
-     *
-     * The controller forwards the request to the service layer
-     * and returns the list it gets back.
-     *
-     * @return popup reminders that should show now.
+     * @return active in-app reminder payloads
      */
     @GetMapping("/active")
     public List<ReminderResponse> getActivePopupReminders() {

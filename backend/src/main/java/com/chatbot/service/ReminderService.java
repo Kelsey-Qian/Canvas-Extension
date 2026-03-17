@@ -20,11 +20,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * This service handles the main reminder logic.
- *
- * It creates reminder delivery entries, returns popup reminders
- * that should be shown now, and updates a popup reminder when
- * the user dismisses it.
+ * Handles reminder delivery scheduling, active popup retrieval,
+ * email dispatch, and popup dismissal.
  */
 @Service
 public class ReminderService {
@@ -53,12 +50,12 @@ public class ReminderService {
     }
 
     /**
-     * Returns popup reminders that should already be visible for the current user.
+     * Returns popup reminders that are due for the current user.
      *
-     * Before reading the popup list, this method also makes sure
+     * Before reading the popup list, this method makes sure
      * missing reminder delivery entries are created first.
      *
-     * @return popup reminders that should show now.
+     * @return active reminder payloads ready for display
      */
     @Transactional
     public List<ReminderResponse> getActivePopupReminders() {
@@ -77,14 +74,10 @@ public class ReminderService {
     }
 
     /**
-     * Marks one popup reminder as handled for the current user.
+     * Marks one popup reminder as dismissed for the current user.
      *
-     * This is used when the user closes a popup reminder.
-     * If the reminder is not active, not a popup, or does not belong
-     * to the current user, this method throws an error.
-     *
-     * @param deliveryId reminder entry to mark as handled.
-     * @return the updated reminder after it is hidden.
+     * @param deliveryId reminder entry to mark as handled
+     * @return the updated reminder after it is hidden
      */
     @Transactional
     public ReminderResponse dismissPopupReminder(Long deliveryId) {
@@ -103,11 +96,8 @@ public class ReminderService {
     }
 
     /**
-     * Creates missing reminder delivery entries for todos that still need them.
-     *
-     * For each todo with a due time and reminder enabled,
-     * this method looks at the user's reminder rules and creates
-     * the reminder entries that do not exist yet.
+     * Creates reminder delivery records for incomplete todos that have due
+     * dates and enabled reminder rules.
      */
     @Scheduled(fixedDelayString = "${app.reminders.poll-ms:60000}")
     @Transactional
@@ -127,10 +117,7 @@ public class ReminderService {
     }
 
     /**
-     * Sends email reminders that are due now.
-     *
-     * If email sending is turned off, the reminder is still updated
-     * and marked as simulated instead of sent.
+     * Sends or simulates due email reminders, depending on mail configuration.
      */
     @Scheduled(fixedDelayString = "${app.reminders.dispatch-ms:90000}")
     @Transactional
@@ -157,9 +144,6 @@ public class ReminderService {
 
     /**
      * Creates one reminder delivery entry if this rule and todo do not already have one.
-     *
-     * @param rule reminder rule used to calculate the reminder time.
-     * @param todoItem todo that needs a reminder entry.
      */
     private void scheduleDeliveryIfMissing(ReminderRule rule, TodoItem todoItem) {
         reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(rule.getId(), todoItem.getId())
@@ -173,6 +157,9 @@ public class ReminderService {
                 });
     }
 
+    /**
+     * Sends a single reminder email for the provided delivery record.
+     */
     private void sendReminderEmail(ReminderDelivery delivery) {
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (mailSender == null) {
@@ -192,6 +179,9 @@ public class ReminderService {
         mailSender.send(message);
     }
 
+    /**
+     * Converts a reminder delivery entity into the API response shape.
+     */
     private ReminderResponse toResponse(ReminderDelivery delivery) {
         TodoItem todoItem = delivery.getTodoItem();
         return new ReminderResponse(

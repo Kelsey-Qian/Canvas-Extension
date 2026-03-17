@@ -1,5 +1,6 @@
 USE chatbot_db;
 
+-- Core user identity and extension preference tables.
 CREATE TABLE IF NOT EXISTS app_user (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     canvas_id BIGINT NOT NULL UNIQUE,
@@ -71,6 +72,7 @@ CREATE TABLE IF NOT EXISTS assignment (
     CONSTRAINT uk_assignment_course_canvas UNIQUE KEY (course_id, canvas_assignment_id)
 );
 
+-- Productivity tables for tags, todos, and reminders.
 CREATE TABLE IF NOT EXISTS tag (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT NOT NULL,
@@ -146,6 +148,7 @@ CREATE TABLE IF NOT EXISTS reminder_delivery (
     CONSTRAINT uk_reminder_delivery_unique UNIQUE KEY (reminder_rule_id, todo_item_id)
 );
 
+-- Chat persistence and retrieval-oriented document storage.
 CREATE TABLE IF NOT EXISTS chat_session (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT NOT NULL,
@@ -199,6 +202,7 @@ CREATE TABLE IF NOT EXISTS document_chunk (
     CONSTRAINT uk_document_chunk_order UNIQUE KEY (document_id, chunk_index)
 );
 
+-- Sync metadata and targeted indexes for common query paths.
 CREATE TABLE IF NOT EXISTS sync_checkpoint (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     course_id BIGINT NOT NULL,

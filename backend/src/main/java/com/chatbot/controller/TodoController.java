@@ -14,6 +14,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+/**
+ * Exposes CRUD-style todo endpoints for the extension UI.
+ */
 @RestController
 @RequestMapping("/api/todos")
 @CrossOrigin(origins = "*")
@@ -25,16 +28,33 @@ public class TodoController {
         this.todoService = todoService;
     }
 
+    /**
+     * Returns todos for the current default user.
+     *
+     * @return ordered todo list
+     */
     @GetMapping
     public List<TodoResponse> getTodos() {
         return todoService.getTodos();
     }
 
+    /**
+     * Creates a new todo item from the request payload.
+     *
+     * @param request todo creation payload
+     * @return created todo response
+     */
     @PostMapping
     public TodoResponse createTodo(@RequestBody TodoRequest request) {
         return todoService.createTodo(request);
     }
 
+    /**
+     * Marks an existing todo as completed.
+     *
+     * @param todoId identifier of the todo to complete
+     * @return updated todo response
+     */
     @PatchMapping("/{todoId}/complete")
     public TodoResponse markComplete(@PathVariable Long todoId) {
         return todoService.markComplete(todoId);

@@ -10,6 +10,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
+/**
+ * Defines how and when a user's reminders should be sent.
+ */
 @Entity
 @Table(name = "reminder_rule")
 public class ReminderRule extends BaseTimeEntity {

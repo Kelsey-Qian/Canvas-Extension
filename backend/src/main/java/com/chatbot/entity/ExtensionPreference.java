@@ -10,6 +10,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 
+/**
+ * Stores per-user extension preferences such as theme and reminder toggles.
+ */
 @Entity
 @Table(name = "extension_preference")
 public class ExtensionPreference extends BaseTimeEntity {
