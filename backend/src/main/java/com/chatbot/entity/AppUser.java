@@ -9,6 +9,9 @@ import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
 
+/**
+ * Represents a local extension user linked to a Canvas identity.
+ */
 @Entity
 @Table(name = "app_user")
 public class AppUser extends BaseTimeEntity {

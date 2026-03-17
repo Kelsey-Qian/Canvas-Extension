@@ -6,6 +6,8 @@ from app.database import Base
 
 
 class ChatSession(Base):
+    """SQLAlchemy model for persisted chat sessions."""
+
     __tablename__ = "chat_session"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
@@ -21,6 +23,8 @@ class ChatSession(Base):
 
 
 class ChatMessage(Base):
+    """SQLAlchemy model for individual messages inside a chat session."""
+
     __tablename__ = "chat_message"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
@@ -34,6 +38,8 @@ class ChatMessage(Base):
 
 
 class CourseDocument(Base):
+    """Stored course content prepared for retrieval and LLM workflows."""
+
     __tablename__ = "course_document"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
@@ -49,6 +55,8 @@ class CourseDocument(Base):
 
 
 class DocumentChunk(Base):
+    """Chunked document segments that belong to a stored course document."""
+
     __tablename__ = "document_chunk"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)

@@ -1,5 +1,8 @@
 package com.chatbot.dto;
 
+/**
+ * Response payload describing a todo item returned to the frontend.
+ */
 public record TodoResponse(
         Long id,
         String title,

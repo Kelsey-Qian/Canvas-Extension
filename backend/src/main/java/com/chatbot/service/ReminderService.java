@@ -19,6 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/**
+ * Schedules and dispatches reminder deliveries derived from todo items.
+ */
 @Service
 public class ReminderService {
 
@@ -45,6 +48,11 @@ public class ReminderService {
         this.mailEnabled = mailEnabled;
     }
 
+    /**
+     * Returns popup reminders that are due for the current user.
+     *
+     * @return active reminder payloads ready for display
+     */
     @Transactional(readOnly = true)
     public List<ReminderResponse> getActivePopupReminders() {
         AppUser user = currentUserService.getDefaultUser();
@@ -60,6 +68,10 @@ public class ReminderService {
                 .toList();
     }
 
+    /**
+     * Creates reminder delivery records for incomplete todos that have due
+     * dates and enabled reminder rules.
+     */
     @Scheduled(fixedDelayString = "${app.reminders.poll-ms:60000}")
     @Transactional
     public void scheduleReminderDeliveries() {
@@ -84,6 +96,9 @@ public class ReminderService {
         }
     }
 
+    /**
+     * Sends or simulates due email reminders, depending on mail configuration.
+     */
     @Scheduled(fixedDelayString = "${app.reminders.dispatch-ms:90000}")
     @Transactional
     public void dispatchEmailReminders() {
@@ -106,6 +121,9 @@ public class ReminderService {
         }
     }
 
+    /**
+     * Sends a single reminder email for the provided delivery record.
+     */
     private void sendReminderEmail(ReminderDelivery delivery) {
         JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
         if (mailSender == null) {
@@ -125,6 +143,9 @@ public class ReminderService {
         mailSender.send(message);
     }
 
+    /**
+     * Converts a reminder delivery entity into the API response shape.
+     */
     private ReminderResponse toResponse(ReminderDelivery delivery) {
         TodoItem todoItem = delivery.getTodoItem();
         return new ReminderResponse(

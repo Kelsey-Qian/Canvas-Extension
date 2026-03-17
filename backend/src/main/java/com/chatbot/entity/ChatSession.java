@@ -10,6 +10,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
+/**
+ * Groups chat interactions for a user, optionally within a course context.
+ */
 @Entity
 @Table(name = "chat_session")
 public class ChatSession extends BaseTimeEntity {

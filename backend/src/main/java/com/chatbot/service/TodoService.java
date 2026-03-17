@@ -14,6 +14,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 
+/**
+ * Handles todo creation, retrieval, and completion updates.
+ */
 @Service
 public class TodoService {
 
@@ -31,6 +34,11 @@ public class TodoService {
         this.currentUserService = currentUserService;
     }
 
+    /**
+     * Returns todos for the current default user ordered by due date.
+     *
+     * @return todo response payloads
+     */
     @Transactional(readOnly = true)
     public List<TodoResponse> getTodos() {
         AppUser user = currentUserService.getDefaultUser();
@@ -40,6 +48,12 @@ public class TodoService {
                 .toList();
     }
 
+    /**
+     * Creates a custom todo item and optionally links it to a course.
+     *
+     * @param request todo creation payload
+     * @return persisted todo response
+     */
     @Transactional
     public TodoResponse createTodo(TodoRequest request) {
         AppUser user = currentUserService.getDefaultUser();
@@ -63,6 +77,12 @@ public class TodoService {
         return toResponse(todoItemRepository.save(todoItem));
     }
 
+    /**
+     * Marks a todo as completed and records the completion timestamp.
+     *
+     * @param todoId identifier of the todo to update
+     * @return updated todo response
+     */
     @Transactional
     public TodoResponse markComplete(Long todoId) {
         TodoItem todoItem = todoItemRepository.findById(todoId)
@@ -72,6 +92,9 @@ public class TodoService {
         return toResponse(todoItemRepository.save(todoItem));
     }
 
+    /**
+     * Converts a todo entity into the response payload used by the frontend.
+     */
     public TodoResponse toResponse(TodoItem todoItem) {
         return new TodoResponse(
                 todoItem.getId(),
@@ -88,6 +111,10 @@ public class TodoService {
         );
     }
 
+    /**
+     * Parses an ISO-8601 local datetime string or returns {@code null} when the
+     * client omitted a due date.
+     */
     private LocalDateTime parseDateTime(String value) {
         if (value == null || value.isBlank()) {
             return null;
