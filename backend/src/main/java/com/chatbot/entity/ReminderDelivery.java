@@ -12,6 +12,9 @@ import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
 
+/**
+ * Represents a concrete reminder scheduled for a todo item.
+ */
 @Entity
 @Table(name = "reminder_delivery")
 public class ReminderDelivery extends BaseTimeEntity {

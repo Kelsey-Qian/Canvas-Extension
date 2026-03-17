@@ -10,6 +10,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/**
+ * Manages locally cached course records and Canvas synchronization.
+ */
 @Service
 public class CourseService {
 
@@ -21,6 +24,11 @@ public class CourseService {
         this.canvasService = canvasService;
     }
 
+    /**
+     * Returns the locally cached courses ordered by name.
+     *
+     * @return course response payloads for the frontend
+     */
     @Transactional(readOnly = true)
     public List<CourseResponse> getCourses() {
         return courseRepository.findAllByOrderByCourseNameAsc()
@@ -29,6 +37,11 @@ public class CourseService {
                 .toList();
     }
 
+    /**
+     * Pulls active courses from Canvas and upserts them into the local cache.
+     *
+     * @return refreshed course list after synchronization
+     */
     @Transactional
     public List<CourseResponse> syncCoursesFromCanvas() {
         List<CanvasCourse> remoteCourses = canvasService.getActiveCourses();
@@ -45,6 +58,9 @@ public class CourseService {
         return getCourses();
     }
 
+    /**
+     * Converts a persisted course entity into the API response shape.
+     */
     public CourseResponse toResponse(Course course) {
         return new CourseResponse(
                 course.getId(),

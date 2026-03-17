@@ -5,6 +5,9 @@ import com.chatbot.repository.AppUserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+/**
+ * Resolves the current working user for local development workflows.
+ */
 @Service
 public class CurrentUserService {
 
@@ -19,6 +22,12 @@ public class CurrentUserService {
         this.defaultUserEmail = defaultUserEmail;
     }
 
+    /**
+     * Returns the configured default user or falls back to the first user in
+     * the database when the configured email is absent.
+     *
+     * @return application user used for local backend flows
+     */
     public AppUser getDefaultUser() {
         return appUserRepository.findByEmail(defaultUserEmail)
                 .orElseGet(() -> appUserRepository.findAll().stream().findFirst()

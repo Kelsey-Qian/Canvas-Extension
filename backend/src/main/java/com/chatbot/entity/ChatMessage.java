@@ -10,6 +10,9 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
+/**
+ * Stores a single message within a chat session, including optional citations.
+ */
 @Entity
 @Table(name = "chat_message")
 public class ChatMessage {

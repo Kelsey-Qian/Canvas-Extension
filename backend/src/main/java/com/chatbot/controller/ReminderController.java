@@ -9,6 +9,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+/**
+ * Exposes reminder data that is ready to be shown in the client.
+ */
 @RestController
 @RequestMapping("/api/reminders")
 @CrossOrigin(origins = "*")
@@ -20,6 +23,11 @@ public class ReminderController {
         this.reminderService = reminderService;
     }
 
+    /**
+     * Returns due popup reminders for the current user.
+     *
+     * @return active in-app reminder payloads
+     */
     @GetMapping("/active")
     public List<ReminderResponse> getActivePopupReminders() {
         return reminderService.getActivePopupReminders();

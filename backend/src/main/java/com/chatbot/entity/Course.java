@@ -9,6 +9,9 @@ import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
 
+/**
+ * Stores cached Canvas course metadata used by the extension.
+ */
 @Entity
 @Table(name = "course")
 public class Course extends BaseTimeEntity {
