@@ -1,19 +1,33 @@
-from app.schemas.chat import ChatRequest, ChatResponse
-from app.llm.model import get_chat_model
-from app.prompts.chat_prompt import build_chat_prompt
+import uuid
+from app.llm.model import get_chat_agent
 
+class ChatService:
+    def __init__(self):
+        self.agent = get_chat_agent()
 
-async def ask_chat(request: ChatRequest) -> ChatResponse:
-    """
-    Process chat request and return LLM response.
-    """
+    def send_message(self, user_id: str, message: str, conversation_id: str | None):
+        if conversation_id is None:
+            conversation_id = str(uuid.uuid4())
 
-    model = get_chat_model()
+        config = {
+            "configurable": {
+                "thread_id": conversation_id
+            }
+        }
 
-    messages = build_chat_prompt(request.message)
+        result = self.agent.invoke(
+            {
+                "messages": [
+                    {"role": "user", "content": message}
+                ]
+            },
+            config=config,
+        )
 
-    result = model.invoke(messages)
+        messages = result["messages"]
+        answer = messages[-1].content if messages else ""
 
-    answer = result.content
-
-    return ChatResponse(answer=answer)
+        return {
+            "conversation_id": conversation_id,
+            "answer": answer,
+        }
