@@ -19,6 +19,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/**
+ * This service handles the main reminder logic.
+ *
+ * It creates reminder delivery entries, returns popup reminders
+ * that should be shown now, and updates a popup reminder when
+ * the user dismisses it.
+ */
 @Service
 public class ReminderService {
 
@@ -45,9 +52,18 @@ public class ReminderService {
         this.mailEnabled = mailEnabled;
     }
 
-    @Transactional(readOnly = true)
+    /**
+     * Returns popup reminders that should already be visible for the current user.
+     *
+     * Before reading the popup list, this method also makes sure
+     * missing reminder delivery entries are created first.
+     *
+     * @return popup reminders that should show now.
+     */
+    @Transactional
     public List<ReminderResponse> getActivePopupReminders() {
         AppUser user = currentUserService.getDefaultUser();
+        // Make sure the reminder entries exist before reading the popup list.
         scheduleReminderDeliveries();
         return reminderDeliveryRepository
                 .findByReminderRuleUserIdAndReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
@@ -60,33 +76,66 @@ public class ReminderService {
                 .toList();
     }
 
+    /**
+     * Marks one popup reminder as handled for the current user.
+     *
+     * This is used when the user closes a popup reminder.
+     * If the reminder is not active, not a popup, or does not belong
+     * to the current user, this method throws an error.
+     *
+     * @param deliveryId reminder entry to mark as handled.
+     * @return the updated reminder after it is hidden.
+     */
+    @Transactional
+    public ReminderResponse dismissPopupReminder(Long deliveryId) {
+        AppUser user = currentUserService.getDefaultUser();
+        ReminderDelivery delivery = reminderDeliveryRepository
+                .findByIdAndReminderRuleUserIdAndReminderRuleChannelAndSentAtIsNull(
+                        deliveryId,
+                        user.getId(),
+                        "in_app_popup"
+                )
+                .orElseThrow(() -> new IllegalArgumentException("Active popup reminder not found"));
+
+        delivery.setStatus("dismissed");
+        delivery.setSentAt(LocalDateTime.now());
+        return toResponse(reminderDeliveryRepository.save(delivery));
+    }
+
+    /**
+     * Creates missing reminder delivery entries for todos that still need them.
+     *
+     * For each todo with a due time and reminder enabled,
+     * this method looks at the user's reminder rules and creates
+     * the reminder entries that do not exist yet.
+     */
     @Scheduled(fixedDelayString = "${app.reminders.poll-ms:60000}")
     @Transactional
     public void scheduleReminderDeliveries() {
         List<TodoItem> todoItems = todoItemRepository.findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed");
         for (TodoItem todoItem : todoItems) {
             if (!todoItem.isReminderEnabled()) {
+                // Skip todos that do not want reminder delivery entries.
                 continue;
             }
 
             List<ReminderRule> rules = reminderRuleRepository.findByUserIdAndEnabledTrue(todoItem.getUser().getId());
             for (ReminderRule rule : rules) {
-                reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(rule.getId(), todoItem.getId())
-                        .orElseGet(() -> {
-                            ReminderDelivery delivery = new ReminderDelivery();
-                            delivery.setReminderRule(rule);
-                            delivery.setTodoItem(todoItem);
-                            delivery.setScheduledFor(todoItem.getDueAt().minusMinutes(rule.getOffsetMinutes()));
-                            delivery.setStatus("pending");
-                            return reminderDeliveryRepository.save(delivery);
-                        });
+                scheduleDeliveryIfMissing(rule, todoItem);
             }
         }
     }
 
+    /**
+     * Sends email reminders that are due now.
+     *
+     * If email sending is turned off, the reminder is still updated
+     * and marked as simulated instead of sent.
+     */
     @Scheduled(fixedDelayString = "${app.reminders.dispatch-ms:90000}")
     @Transactional
     public void dispatchEmailReminders() {
+        // Make sure email reminder entries exist before trying to send them.
         scheduleReminderDeliveries();
         List<ReminderDelivery> deliveries = reminderDeliveryRepository
                 .findByReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
@@ -104,6 +153,24 @@ public class ReminderService {
             delivery.setSentAt(LocalDateTime.now());
             reminderDeliveryRepository.save(delivery);
         }
+    }
+
+    /**
+     * Creates one reminder delivery entry if this rule and todo do not already have one.
+     *
+     * @param rule reminder rule used to calculate the reminder time.
+     * @param todoItem todo that needs a reminder entry.
+     */
+    private void scheduleDeliveryIfMissing(ReminderRule rule, TodoItem todoItem) {
+        reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(rule.getId(), todoItem.getId())
+                .orElseGet(() -> {
+                    ReminderDelivery delivery = new ReminderDelivery();
+                    delivery.setReminderRule(rule);
+                    delivery.setTodoItem(todoItem);
+                    delivery.setScheduledFor(todoItem.getDueAt().minusMinutes(rule.getOffsetMinutes()));
+                    delivery.setStatus("pending");
+                    return reminderDeliveryRepository.save(delivery);
+                });
     }
 
     private void sendReminderEmail(ReminderDelivery delivery) {

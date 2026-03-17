@@ -27,6 +27,40 @@ The general customer for this product is a college student, whether at UW-Madiso
 
 <!--Included below are some sample diagrams, including some example tech stack diagrams.-->
 
+#### Reminder Backend Flow
+
+The backend includes a reminder delivery flow for extension to-do items. Reminder rules are stored per user, reminder deliveries are generated from due dates, and the extension can retrieve or dismiss popup reminders through the API.
+
+Reminder API endpoints:
+
+- `GET /api/reminders/active`
+  Returns popup reminders for the default user when `scheduledFor <= now` and the reminder has not been handled yet.
+- `PATCH /api/reminders/{deliveryId}/dismiss`
+  Marks a popup reminder as dismissed, stores the handled timestamp in `sentAt`, and returns the updated reminder payload.
+
+Reminder delivery behavior:
+
+- `scheduleReminderDeliveries()` creates missing `reminder_delivery` rows for todos with a due date and `reminderEnabled=true`.
+- `dispatchEmailReminders()` sends or simulates email reminders that are due now, then updates reminder status and `sentAt`.
+- Popup reminders stay active while `sentAt` is `null`; dismissing a popup changes status to `dismissed`.
+
+Relevant backend files:
+
+- `backend/src/main/java/com/chatbot/service/ReminderService.java`
+- `backend/src/main/java/com/chatbot/controller/ReminderController.java`
+- `backend/src/main/java/com/chatbot/repository/ReminderDeliveryRepository.java`
+
+Reminder tests:
+
+- `backend/src/test/java/com/chatbot/service/ReminderServiceTest.java`
+- `backend/src/test/java/com/chatbot/controller/ReminderControllerTest.java`
+
+Reminder-related environment variables:
+
+- `APP_REMINDERS_POLL_MS` controls how often reminder deliveries are generated.
+- `APP_REMINDERS_DISPATCH_MS` controls how often due email reminders are dispatched.
+- `APP_MAIL_ENABLED` toggles real email sending; when disabled, email reminders are marked as simulated for development.
+
 #### Technology Stack
 
 ```mermaid
