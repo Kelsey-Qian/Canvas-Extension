@@ -1,13 +1,11 @@
 package com;
-import java.net.URL;
-
 import org.junit.jupiter.api.AfterEach;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openqa.selenium.WebDriver;
+import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
-import org.openqa.selenium.remote.RemoteWebDriver;
 
 public class CanvasExtensionTest {
 
@@ -22,11 +20,20 @@ public class CanvasExtensionTest {
     public void setUp() throws Exception {
         ChromeOptions options = new ChromeOptions();
         
-        // loading our chrome extension from docker mounted path
-        options.addArguments("load-extension=/extension"); 
+        // 1. Run in headless mode (the modern Selenium 4 way)
+        options.addArguments("--headless=new");
         
-        // connect driver to the selenium container running via docker
-        driver = new RemoteWebDriver(new URL("http://localhost:4444"), options);
+        // 2. Overcome limited resource problems in Docker
+        options.addArguments("--disable-dev-shm-usage");
+        
+        // 3. Bypass OS security model (required for Docker/CI)
+        options.addArguments("--no-sandbox");
+        
+        // 4. (Optional) Set window size to ensure responsive layouts render correctly
+        options.addArguments("--window-size=1920,1080");
+
+        // Initialize the driver with these options
+        driver = new ChromeDriver(options);
     }
 
     /**
