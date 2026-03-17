@@ -9,6 +9,7 @@ import org.openqa.selenium.chrome.ChromeOptions;
 
 public class CanvasExtensionTest {
 
+    // creates our selenium driver for initialization and testing
     WebDriver driver;
 
     /**
@@ -20,19 +21,20 @@ public class CanvasExtensionTest {
     public void setUp() throws Exception {
         ChromeOptions options = new ChromeOptions();
         
-        // 1. Run in headless mode (the modern Selenium 4 way)
+        // don't have screen access in CI/CD, so we need to run in headless mode
+        // this means that no browser window will be displayed, but the tests can run using computation
         options.addArguments("--headless=new");
         
-        // 2. Overcome limited resource problems in Docker
+        // bypassing restricted shared memory usage (chrome has small limits would could crash testing)
         options.addArguments("--disable-dev-shm-usage");
         
-        // 3. Bypass OS security model (required for Docker/CI)
+        // chrome runs in a sandbox for virus protection, which we disable since our envrionment is already sandboxed
         options.addArguments("--no-sandbox");
         
-        // 4. (Optional) Set window size to ensure responsive layouts render correctly
+        // setting default window size to ensure consistent element visibility between our vision and CI/CD
         options.addArguments("--window-size=1920,1080");
 
-        // Initialize the driver with these options
+        // initialize the driver with our CI/CD options toggled, we can now test
         driver = new ChromeDriver(options);
     }
 
