@@ -57,3 +57,7 @@ logs/
 
 # OMX
 .omx/
+
+
+#venv
+venv/

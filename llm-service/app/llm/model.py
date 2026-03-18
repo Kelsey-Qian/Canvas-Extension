@@ -1,11 +1,21 @@
-from langchain.chat_models import init_chat_model
+from langchain.agents import create_agent
+from langchain.agents.middleware import SummarizationMiddleware
+from langgraph.checkpoint.memory import InMemorySaver
+from app.prompts.chat_prompt import SYSTEM_PROMPT
 
-from app.core.config import settings
+_checkpointer = InMemorySaver()
 
-
-def get_chat_model():
-    return init_chat_model(
-        model=settings.model_name,
-        model_provider="openai",
-        temperature=0.2,
+def get_chat_agent():
+    return create_agent(
+        model="gpt-5",
+        tools=[],
+        system_prompt=SYSTEM_PROMPT,
+        checkpointer=_checkpointer,
+        middleware=[
+            SummarizationMiddleware(
+                model="gpt-5-mini",      
+                trigger=("tokens", 4000),
+                keep=("messages", 8),
+            )
+        ],
     )

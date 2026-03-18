@@ -111,10 +111,6 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-chatbot_db}
       MYSQL_USER: ${MYSQL_USER:-chatbot_user}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-chatbot_pass}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     depends_on:
       db-bootstrap:
         condition: service_completed_successfully
