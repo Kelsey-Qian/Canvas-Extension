@@ -1,6 +1,6 @@
 console.log("Canvas Extension content script loaded");
 
-/* ---------------- Top Banner ---------------- */
+// Top Banner 
 window.addEventListener("load", () => {
   const header = document.getElementById("dashboard_header_container");
   if (header) {
@@ -20,11 +20,6 @@ window.addEventListener("load", () => {
   } else {
     console.log("Dashboard header not found");
   }
-
-  // Initialize To-Do sidebar (placeholder or real assignments)
-  if (window.initTodoSidebar) {
-    window.initTodoSidebar(); // token handled inside todo.js
-  } else {
-    console.warn("initTodoSidebar not loaded yet");
-  }
 });
+
+

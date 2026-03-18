@@ -17,18 +17,17 @@
     }
   },
   "content_scripts": [
-  {
-    "matches": [
-      "https://*.instructure.com/*",
-      "https://canvas.wisc.edu/*"
-    ],
-    "js": [
-      "scripts/react.production.min.js",
-      "scripts/content.js",
-      "scripts/todo/canvasApi.js",
-      "scripts/todo/todo.js"
-    ]
-  }
+    {
+      "matches": [
+        "https://*.instructure.com/*",
+        "https://canvas.wisc.edu/*"
+      ],
+      "js": [
+        "scripts/react.production.min.js",
+        "scripts/content.js",
+        "scripts/todo/todoPanel.js"
+      ]
+    }
   ],
   "host_permissions": [
     "https://*.instructure.com/*",
