@@ -17,6 +17,17 @@ public interface ReminderDeliveryRepository extends JpaRepository<ReminderDelive
     Optional<ReminderDelivery> findByReminderRuleIdAndTodoItemId(Long reminderRuleId, Long todoItemId);
 
     /**
+     * Finds one popup reminder that the current user can still dismiss.
+     *
+     * This means the reminder must match the given id,
+     * belong to the current user, use the popup channel,
+     * and still be active.
+     */
+    Optional<ReminderDelivery> findByIdAndReminderRuleUserIdAndReminderRuleChannelAndSentAtIsNull(
+            Long id, Long userId, String channel
+    );
+
+    /**
      * Returns due reminder deliveries for a user and delivery channel.
      */
     List<ReminderDelivery> findByReminderRuleUserIdAndReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
