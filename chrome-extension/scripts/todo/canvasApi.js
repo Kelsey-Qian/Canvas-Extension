@@ -4,7 +4,11 @@
 
 const CANVAS_URL = "https://wisc.instructure.com";
 
-// fetch todo assignments
+/**
+ * Retrieves assignments from the Canvas API.
+ * @param {*} token user generated Canvas developer toke
+ * @returns 
+ */
 export async function fetchTodoAssignments(token) {
     const response = await fetch(`${CANVAS_URL}/api/v1/users/self/todo`, {
         headers: {
@@ -15,7 +19,12 @@ export async function fetchTodoAssignments(token) {
     return await response.json();
 }
 
-// Map assignments in a list sorted by due date
+/**
+ * Generate a list of assignments with all needed information, 
+ * ordered by due date.
+ * @param todoItems raw list of assignment data
+ * @returns ordered list of assignments
+ */
 export function parseAssignments(todoItems) {
     return todoItems
         .filter(item => item.type === "assignment")
