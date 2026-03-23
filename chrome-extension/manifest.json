@@ -24,7 +24,8 @@
       ],
       "js": [
         "scripts/react.production.min.js",
-        "scripts/content.js"
+        "scripts/content.js",
+        "scripts/todo/todoPanel.js"
       ]
     }
   ],
