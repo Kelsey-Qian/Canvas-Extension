@@ -27,7 +27,7 @@
     ],
     "js": [
       "scripts/todo/todoPanel.js",
-      "scripts/reminder/reminderBanner.js",
+      "scripts/reminder/reminderBanner.js"
       ],
     "run_at": "document_idle",
     "all_frames": false
