@@ -1,21 +1,83 @@
+// Only run in the top frame
+if (window.top === window.self) {
+  // Wait until page loads
+  window.addEventListener("load", () => {
+    // Slight delay to ensure background service worker is active
+    setTimeout(() => {
+      setupObserver();
+    }, 100);
+  });
+} else {
+  console.log("Skipping iframe, running only in top frame.");
+}
+
+let canvasTodoInjected = false;
+const CANVAS_URL = "https://canvas.wisc.edu";
+
+/**
+ * Retrieves assignments from the Canvas API.
+ * @param {*} token user generated Canvas developer toke
+ * @returns 
+ */
+async function fetchTodoAssignments(token) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: "fetchTodo", token }, (response) => {
+      if (chrome.runtime.lastError) {
+        console.error("Failed to fetch from background:", chrome.runtime.lastError);
+        resolve([]);
+        return;
+      }
+      console.log("Raw Canvas response:", response.data); // <-- add this
+      resolve(response.data || []);
+    });
+  });
+}
+
+/**
+ * Generate a list of assignments with all needed information, 
+ * ordered by due date.
+ * @param todoItems raw list of assignment data
+ * @returns ordered list of assignments
+ */
+function parseAssignments(todoItems) {
+  return todoItems
+    .filter(item => item.type === "assignment" || item.type === "submitting")
+    .map(item => ({
+      title: item.assignment?.name || "Untitled",
+      dueDate: item.assignment?.due_at || "",
+      course: item.context_name || item.course?.name || "",
+      url: item.assignment?.html_url || "#"
+    }));
+}
+
+async function getCanvasToken() {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: "getCanvasToken" }, (response) => {
+      if (chrome.runtime.lastError) {
+        console.warn("Message failed (retry later):", chrome.runtime.lastError);
+        resolve(null);
+        return;
+      }
+      resolve(response?.canvasToken || null);
+    });
+  });
+}
+
 /**
  * Injects a custom sidebar for the Canvas extension.
  */
-function injectCustomSidebar() {
-
+function injectCustomSidebar(assignments = []) {
   // Find the right-side container where the native to-do list is located
   const rightSide = document.getElementById("right-side");
-  if (!rightSide) return;
+  if (!rightSide || document.getElementById("custom-canvas-todo")) return;
 
+  console.log("Injecting Canvas To-Do sidebar");
+
+  // Hide native to do
   const nativeHeader = rightSide.querySelector('.todo-list-header');
   const nativeList = rightSide.querySelector('.right-side-list.to-do-list');
-
   if (nativeHeader) nativeHeader.style.display = 'none'; 
   if (nativeList) nativeList.style.display = 'none';
-
-  if (document.getElementById("custom-canvas-todo")) {
-    return;
-  }
 
   // Create the custom widget container
   const customWidget = document.createElement("div");
@@ -36,21 +98,21 @@ function injectCustomSidebar() {
   title.style.marginBottom = "15px";
   customWidget.appendChild(title);
 
-  // Placeholder assignments for testing
-  const placeholderAssignments = [
-    { title: "Project 19", course: "CS 506", dueDate: "Mar 20 at 11:59pm" },
-    { title: "Read Chapter 4", course: "ENG 101", dueDate: "Mar 22 at 8:00am" },
-    { title: "Math Quiz 3", course: "MATH 221", dueDate: "Mar 25 at 10:00pm" }
-  ];
-
   // Create the list of assignments
   const ul = document.createElement("ul");
-  ul.style.listStyleType = "none";
+  ul.style.listStyle = "none";
   ul.style.padding = "0";
   ul.style.margin = "0";
 
-  // For each placeholder assignment, create a list item with a checkbox
-  placeholderAssignments.forEach(item => {
+  // Use placeholder if no assignments
+  if (assignments.length === 0) {
+    assignments = [
+      { title: "No assignments found", course: "", dueDate: "" }
+    ];
+  }
+
+  // For each assignment, create a list item with a checkbox
+  assignments.forEach(item => {
     const li = document.createElement("li");
     li.style.display = "flex";
     li.style.alignItems = "center"; 
@@ -107,21 +169,40 @@ function injectCustomSidebar() {
 
   customWidget.appendChild(ul);
   rightSide.prepend(customWidget);
+
+  canvasTodoInjected = true; // Mark as injected
 }
 
-// Run the function when the page loads
-window.addEventListener("load", () => {
-  // Try to inject immediately
-  injectCustomSidebar();
 
-  // Set up the MutationObserver to watch for changes
-  const observer = new MutationObserver((mutations) => {
-    injectCustomSidebar();
-  });
+async function loadCanvasTodo() {
+  if (canvasTodoInjected) return;
 
-  // Start observing
-  observer.observe(document.body, { 
-    childList: true, 
-    subtree: true 
-  });
-});
+  const canvasToken = await getCanvasToken();
+  if (!canvasToken) {
+    injectCustomSidebar([{ title: "Please add your Canvas API token in the popup", course: "", dueDate: "" }]);
+    return;
+  }
+
+  const todoItems = await fetchTodoAssignments(canvasToken);
+  console.log("Raw Canvas response:", todoItems);
+
+  if (!Array.isArray(todoItems)) {
+    injectCustomSidebar([{ title: todoItems.message || "Error fetching assignments", course: "", dueDate: "" }]);
+    return;
+  }
+
+  const assignments = parseAssignments(todoItems);
+  injectCustomSidebar(assignments);
+}
+
+function setupObserver() {
+  const tryInject = () => {
+    const rightSide = document.getElementById("right-side");
+    if (rightSide && !canvasTodoInjected) {
+      loadCanvasTodo();
+    } else {
+      setTimeout(tryInject, 300);
+    }
+  };
+  tryInject();
+}
