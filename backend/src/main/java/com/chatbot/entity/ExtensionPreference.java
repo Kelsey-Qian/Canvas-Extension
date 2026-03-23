@@ -37,9 +37,6 @@ public class ExtensionPreference extends BaseTimeEntity {
     @Column(name = "reminders_enabled", nullable = false)
     private boolean remindersEnabled = true;
 
-    @Column(name = "email_reminders_enabled", nullable = false)
-    private boolean emailRemindersEnabled = true;
-
     @Column(name = "popup_reminders_enabled", nullable = false)
     private boolean popupRemindersEnabled = true;
 
@@ -85,14 +82,6 @@ public class ExtensionPreference extends BaseTimeEntity {
 
     public void setRemindersEnabled(boolean remindersEnabled) {
         this.remindersEnabled = remindersEnabled;
-    }
-
-    public boolean isEmailRemindersEnabled() {
-        return emailRemindersEnabled;
-    }
-
-    public void setEmailRemindersEnabled(boolean emailRemindersEnabled) {
-        this.emailRemindersEnabled = emailRemindersEnabled;
     }
 
     public boolean isPopupRemindersEnabled() {

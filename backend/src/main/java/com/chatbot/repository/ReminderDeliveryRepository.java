@@ -34,10 +34,4 @@ public interface ReminderDeliveryRepository extends JpaRepository<ReminderDelive
             Long userId, String channel, LocalDateTime threshold
     );
 
-    /**
-     * Returns due reminder deliveries for a delivery channel across users.
-     */
-    List<ReminderDelivery> findByReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
-            String channel, LocalDateTime threshold
-    );
 }

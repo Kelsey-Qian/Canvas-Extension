@@ -68,22 +68,12 @@ services:
       CANVAS_API_BASE_URL: ${CANVAS_API_BASE_URL:-https://canvas.wisc.edu/api/v1}
       CANVAS_API_TOKEN: ${CANVAS_API_TOKEN:-ASKTAFORTOKEN}
       APP_DEFAULT_USER_EMAIL: ${APP_DEFAULT_USER_EMAIL:-demo-user@example.com}
-      APP_MAIL_ENABLED: ${APP_MAIL_ENABLED:-false}
       APP_REMINDERS_POLL_MS: ${APP_REMINDERS_POLL_MS:-60000}
-      APP_REMINDERS_DISPATCH_MS: ${APP_REMINDERS_DISPATCH_MS:-90000}
-      MAIL_HOST: ${MAIL_HOST:-mailpit}
-      MAIL_PORT: ${MAIL_PORT:-1025}
-      MAIL_USERNAME: ${MAIL_USERNAME:-}
-      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
-      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
     depends_on:
       db-bootstrap:
         condition: service_completed_successfully
       llm-service:
         condition: service_healthy
-      mailpit:
-        condition: service_started
     networks:
       - chatbot-network
     healthcheck:
@@ -136,16 +126,6 @@ services:
       VITE_API_URL: http://localhost:8080
     depends_on:
       - backend
-    networks:
-      - chatbot-network
-
-  mailpit:
-    image: axllent/mailpit:latest
-    container_name: chatbot-mailpit
-    restart: always
-    ports:
-      - "1025:1025"
-      - "8025:8025"
     networks:
       - chatbot-network
 

@@ -19,7 +19,6 @@ CREATE TABLE IF NOT EXISTS extension_preference (
     sidebar_collapsed BOOLEAN DEFAULT FALSE,
     chat_expanded BOOLEAN DEFAULT TRUE,
     reminders_enabled BOOLEAN DEFAULT TRUE,
-    email_reminders_enabled BOOLEAN DEFAULT TRUE,
     popup_reminders_enabled BOOLEAN DEFAULT TRUE,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
