@@ -25,14 +25,18 @@
       "https://*.instructure.com/*",
       "https://canvas.wisc.edu/*"
     ],
-    "js": ["scripts/todo/todoPanel.js"],
+    "js": [
+      "scripts/todo/todoPanel.js",
+      "scripts/reminder/reminderBanner.js",
+      ],
     "run_at": "document_idle",
     "all_frames": false
   }
   ],
   "host_permissions": [
     "https://*.instructure.com/*",
-    "https://canvas.wisc.edu/*"
+    "https://canvas.wisc.edu/*",
+    "http://localhost:8080/*"
   ],
   "icons": {
     "16": "images/icon-16.png",
