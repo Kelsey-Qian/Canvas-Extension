@@ -102,6 +102,8 @@ services:
     restart: always
     ports:
       - "8001:8001"
+    env_file:
+      - ./llm-service/.env
     environment:
       HOST: 0.0.0.0
       PORT: 8001

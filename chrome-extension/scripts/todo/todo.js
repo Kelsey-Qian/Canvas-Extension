@@ -3,7 +3,7 @@ import {fetchTodoAssignments, parseAssignments } from "canvasApi.js";
 function loadDashboard() {
     chrome.storage.sync.get(["canvasToken"], async (result) => {
         if (!result.canvasToken) {
-            document.getElementById("todo-list").innerText = 
+            document.getElementById("todo-list").innerText =
                 "Please add your Canvas API token in settings.";
                 return;
         }

@@ -2,14 +2,14 @@ package com.chatbot.dto;
 
 /**
  * Request payload used to create a chat message or continue an existing
- * session.
+ * conversation thread.
  */
 public record ChatRequest(
-        Long sessionId,
-        Long courseId,
-        String title,
-        String pageUrl,
-        String contextType,
-        String message
+        String threadId,      // LLM conversation thread ID (null = new conversation)
+        Long courseId,        // Canvas course context
+        String title,         // Session title (for new conversations)
+        String pageUrl,       // Canvas page URL
+        String contextType,   // Canvas page type (assignment, course, etc.)
+        String message        // User's message content
 ) {
 }

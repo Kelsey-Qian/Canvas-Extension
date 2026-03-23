@@ -1,15 +1,39 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.services.chat_service import ChatService
+from app.database import get_db
 
 router = APIRouter()
 chat_service = ChatService()
 
-@router.post("/send", response_model=ChatResponse)
-def send_chat(request: ChatRequest):
+@router.post("", response_model=ChatResponse)
+def send_chat(request: ChatRequest, db: Session = Depends(get_db)):
+    """
+    Process a chat message and persist conversation to database.
+
+    Request:
+        - threadId: Existing conversation ID (None = new conversation)
+        - userId: User ID from Spring authentication
+        - courseId: Canvas course context
+        - message: User's message
+        - contextType: Canvas page type
+        - pageUrl: Canvas page URL
+        - title: Session title (optional)
+
+    Response:
+        - threadId: Conversation ID (for subsequent messages)
+        - answer: AI assistant's response
+        - citations: Source references
+    """
     result = chat_service.send_message(
-        user_id=request.user_id,
+        db=db,
+        thread_id=request.threadId,
+        user_id=request.userId,
+        course_id=request.courseId,
         message=request.message,
-        conversation_id=request.conversation_id,
+        context_type=request.contextType,
+        page_url=request.pageUrl,
+        title=request.title,
     )
     return ChatResponse(**result)
