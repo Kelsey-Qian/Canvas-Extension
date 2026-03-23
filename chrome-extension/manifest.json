@@ -3,32 +3,35 @@
   "name": "Canvas Extension",
   "version": "0.1.0",
   "description": "Project 19 Chrome extension scaffold for Canvas.",
+  "permissions": [
+    "storage"
+  ],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Canvas Extension",
-    "default_popup": "scripts/dashboard/dashboard.html",
-    "default_icon": {
-      "16": "images/icon-16.png",
-      "32": "images/icon-32.png",
-      "48": "images/icon-48.png",
-      "128": "images/icon-128.png"
-    }
+  "default_title": "Canvas Extension",
+  "default_popup": "scripts/dashboard/dashboard.html",
+  "default_icon": {
+    "16": "images/icon-16.png",
+    "32": "images/icon-32.png",
+    "48": "images/icon-48.png",
+    "128": "images/icon-128.png"
+  }
   },
   "content_scripts": [
-    {
-      "matches": [
-        "https://*.instructure.com/*",
-        "https://canvas.wisc.edu/*"
+  {
+    "matches": [
+      "https://*.instructure.com/*",
+      "https://canvas.wisc.edu/*"
+    ],
+    "js": [
+      "scripts/todo/todoPanel.js",
+      "scripts/reminder/reminderBanner.js",
       ],
-      "js": [
-        "scripts/react.production.min.js",
-        "scripts/content.js",
-        "scripts/reminder/reminderBanner.js",
-        "scripts/todo/todoPanel.js"
-      ]
-    }
+    "run_at": "document_idle",
+    "all_frames": false
+  }
   ],
   "host_permissions": [
     "https://*.instructure.com/*",

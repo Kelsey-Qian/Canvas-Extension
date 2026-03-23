@@ -42,5 +42,5 @@ lint-test-job:
   script:
     - echo "Running Checkstyle or standard linting..."
     - cd backend
-    # placeholder until linting is complete (mvn checkstyle:check)
-    - echo "No lint issues found."
+    # linting command using maven linting plugin
+    - mvn checkstyle:check
