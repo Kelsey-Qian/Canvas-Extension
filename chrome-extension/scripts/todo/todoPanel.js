@@ -72,6 +72,9 @@ function injectCustomSidebar(assignments = []) {
   if (!rightSide || document.getElementById("custom-canvas-todo")) return;
 
   console.log("Injecting Canvas To-Do sidebar");
+  console.log("Right side found:", rightSide);
+  console.log("Right side display:", window.getComputedStyle(rightSide).display);
+  console.log("Right side visibility:", window.getComputedStyle(rightSide).visibility);
 
   // Hide native to do
   const nativeHeader = rightSide.querySelector('.todo-list-header');
@@ -82,12 +85,13 @@ function injectCustomSidebar(assignments = []) {
   // Create the custom widget container
   const customWidget = document.createElement("div");
   customWidget.id = "custom-canvas-todo";
-  customWidget.style.backgroundColor = "#fff";
-  customWidget.style.border = "1px solid #c7cdd1";
+  customWidget.style.backgroundColor = "#ff0000"; // Bright red for testing
+  customWidget.style.border = "2px solid #000000";
   customWidget.style.borderRadius = "4px";
   customWidget.style.padding = "15px";
   customWidget.style.marginBottom = "20px";
   customWidget.style.boxShadow = "0 1px 4px rgba(0,0,0,0.1)";
+  customWidget.style.color = "#000000"; // Ensure text is visible
 
   // Title
   const title = document.createElement("h2");
@@ -169,6 +173,10 @@ function injectCustomSidebar(assignments = []) {
 
   customWidget.appendChild(ul);
   rightSide.prepend(customWidget);
+
+  console.log("Custom widget prepended to rightSide:", customWidget);
+  console.log("Right side element:", rightSide);
+  console.log("Right side children:", rightSide.children);
 
   canvasTodoInjected = true; // Mark as injected
 }
