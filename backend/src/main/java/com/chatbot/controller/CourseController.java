@@ -33,6 +33,7 @@ public class CourseController {
     public List<CourseResponse> getMyCourses() {
         return courseService.getCourses();
     }
+    
 
     /**
      * Refreshes courses from Canvas and returns the updated local cache.

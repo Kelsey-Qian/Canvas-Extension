@@ -261,3 +261,105 @@
 .chat-messages::-webkit-scrollbar-thumb:hover {
   background: #9ca3af;
 }
+
+/* ========================================
+   Markdown Styling (for assistant messages)
+   ======================================== */
+
+.message-assistant .message-text h1,
+.message-assistant .message-text h2,
+.message-assistant .message-text h3 {
+  margin-top: 1rem;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.message-assistant .message-text h1 {
+  font-size: 1.5rem;
+  border-bottom: 2px solid #e5e7eb;
+  padding-bottom: 0.5rem;
+}
+
+.message-assistant .message-text h2 {
+  font-size: 1.25rem;
+  color: #667eea;
+}
+
+.message-assistant .message-text h3 {
+  font-size: 1.125rem;
+  color: #4b5563;
+}
+
+.message-assistant .message-text p {
+  margin: 0.75rem 0;
+}
+
+.message-assistant .message-text ul,
+.message-assistant .message-text ol {
+  margin: 0.75rem 0;
+  padding-left: 1.5rem;
+}
+
+.message-assistant .message-text li {
+  margin: 0.25rem 0;
+}
+
+.message-assistant .message-text code {
+  background: #f3f4f6;
+  padding: 0.125rem 0.375rem;
+  border-radius: 4px;
+  font-family: 'Courier New', monospace;
+  font-size: 0.875em;
+  color: #dc2626;
+}
+
+.message-assistant .message-text pre {
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 1rem;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+
+.message-assistant .message-text pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+.message-assistant .message-text blockquote {
+  border-left: 4px solid #667eea;
+  padding-left: 1rem;
+  margin: 0.75rem 0;
+  color: #6b7280;
+  font-style: italic;
+}
+
+.message-assistant .message-text a {
+  color: #667eea;
+  text-decoration: none;
+  border-bottom: 1px solid #667eea;
+  transition: color 0.2s;
+}
+
+.message-assistant .message-text a:hover {
+  color: #5568d3;
+}
+
+.message-assistant .message-text hr {
+  border: none;
+  border-top: 1px solid #e5e7eb;
+  margin: 1rem 0;
+}
+
+.message-assistant .message-text strong {
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.message-assistant .message-text em {
+  font-style: italic;
+  color: #4b5563;
+}

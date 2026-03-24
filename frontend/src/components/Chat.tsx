@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import ReactMarkdown from 'react-markdown';
 import { sendChatMessage } from '../api/chatApi';
 import { Message } from '../types/chat';
 import '../styles/Chat.css';
@@ -149,7 +150,9 @@ export default function Chat() {
             className={`message message-${message.role}`}
           >
             <div className="message-content">
-              <div className="message-text">{message.content}</div>
+              <div className="message-text">
+                <ReactMarkdown>{message.content}</ReactMarkdown>
+              </div>
               <div className="message-time">
                 {new Date(message.createdAt).toLocaleTimeString()}
               </div>
