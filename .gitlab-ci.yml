@@ -55,6 +55,7 @@ backend-test-job:
 # javascript (extension) linting
 extension-lint-job:
   stage: test
+  image: node:20 
   script:
     - echo "Running ESLint for JavaScript code..."
     - cd chrome-extension
