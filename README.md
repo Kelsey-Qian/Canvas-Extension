@@ -41,7 +41,6 @@ Reminder API endpoints:
 Reminder delivery behavior:
 
 - `scheduleReminderDeliveries()` creates missing `reminder_delivery` rows for todos with a due date and `reminderEnabled=true`.
-- `dispatchEmailReminders()` sends or simulates email reminders that are due now, then updates reminder status and `sentAt`.
 - Popup reminders stay active while `sentAt` is `null`; dismissing a popup changes status to `dismissed`.
 
 Relevant backend files:
@@ -58,8 +57,6 @@ Reminder tests:
 Reminder-related environment variables:
 
 - `APP_REMINDERS_POLL_MS` controls how often reminder deliveries are generated.
-- `APP_REMINDERS_DISPATCH_MS` controls how often due email reminders are dispatched.
-- `APP_MAIL_ENABLED` toggles real email sending; when disabled, email reminders are marked as simulated for development.
 
 #### Technology Stack
 

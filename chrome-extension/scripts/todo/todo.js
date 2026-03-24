@@ -1,6 +1,10 @@
 import {fetchTodoAssignments, parseAssignments } from "canvasApi.js";
 
+/**
+ * Upon loading dashboard, attempt to generate the todo list
+ */
 function loadDashboard() {
+    // request token for API call, adding request for input if not present
     chrome.storage.sync.get(["canvasToken"], async (result) => {
         if (!result.canvasToken) {
             document.getElementById("todo-list").innerText =

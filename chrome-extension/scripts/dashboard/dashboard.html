@@ -1,13 +1,20 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Canvas Todo Dashboard</title>
+  <meta charset="UTF-8">
+  <title>Canvas Extension</title>
+  <style>
+    body { font-family: Arial; width: 250px; padding: 10px; }
+    input { width: 100%; margin-bottom: 10px; padding: 5px; }
+    button { width: 100%; padding: 5px; }
+  </style>
 </head>
 <body>
-    <h1>Todo Assignments</h1>
-    <div id="todo-list">Loading...</div>
-    <script type="module" src="../todo/todo.js"></script>
+  <h3>Enter Canvas Token</h3>
+  <input type="text" id="tokenInput" placeholder="Paste token here" />
+  <button id="saveBtn">Save Token</button>
+  <div id="status"></div>
+
+  <script src="dashboard.js"></script>
 </body>
 </html>

@@ -15,8 +15,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -55,9 +53,6 @@ class ReminderServiceTest {
     @Mock
     private CurrentUserService currentUserService;
 
-    @Mock
-    private ObjectProvider<JavaMailSender> mailSenderProvider;
-
     private ReminderService reminderService;
 
     @BeforeEach
@@ -67,9 +62,7 @@ class ReminderServiceTest {
                 todoItemRepository,
                 reminderRuleRepository,
                 reminderDeliveryRepository,
-                currentUserService,
-                mailSenderProvider,
-                false
+                currentUserService
         );
     }
 
