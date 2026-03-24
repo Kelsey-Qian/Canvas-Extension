@@ -38,7 +38,7 @@ flowchart TD
 
 ### 1. User And Preferences
 - `app_user`: local user record, Canvas identity, email, API token, and login timestamps
-- `extension_preference`: one-to-one preferences record for each user, including UI and reminder toggles
+- `extension_preference`: one-to-one preferences record for each user, including UI and popup reminder toggles
 
 ### 2. Course And Enrollment Data
 - `course`: cached Canvas course metadata

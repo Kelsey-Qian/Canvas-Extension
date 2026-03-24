@@ -8,10 +8,6 @@ import com.chatbot.entity.TodoItem;
 import com.chatbot.repository.ReminderDeliveryRepository;
 import com.chatbot.repository.ReminderRuleRepository;
 import com.chatbot.repository.TodoItemRepository;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,7 +17,7 @@ import java.util.List;
 
 /**
  * Handles reminder delivery scheduling, active popup retrieval,
- * email dispatch, and popup dismissal.
+ * and popup dismissal.
  */
 @Service
 public class ReminderService {
@@ -30,23 +26,17 @@ public class ReminderService {
     private final ReminderRuleRepository reminderRuleRepository;
     private final ReminderDeliveryRepository reminderDeliveryRepository;
     private final CurrentUserService currentUserService;
-    private final ObjectProvider<JavaMailSender> mailSenderProvider;
-    private final boolean mailEnabled;
 
     public ReminderService(
             TodoItemRepository todoItemRepository,
             ReminderRuleRepository reminderRuleRepository,
             ReminderDeliveryRepository reminderDeliveryRepository,
-            CurrentUserService currentUserService,
-            ObjectProvider<JavaMailSender> mailSenderProvider,
-            @Value("${app.mail.enabled:false}") boolean mailEnabled
+            CurrentUserService currentUserService
     ) {
         this.todoItemRepository = todoItemRepository;
         this.reminderRuleRepository = reminderRuleRepository;
         this.reminderDeliveryRepository = reminderDeliveryRepository;
         this.currentUserService = currentUserService;
-        this.mailSenderProvider = mailSenderProvider;
-        this.mailEnabled = mailEnabled;
     }
 
     /**
@@ -117,32 +107,6 @@ public class ReminderService {
     }
 
     /**
-     * Sends or simulates due email reminders, depending on mail configuration.
-     */
-    @Scheduled(fixedDelayString = "${app.reminders.dispatch-ms:90000}")
-    @Transactional
-    public void dispatchEmailReminders() {
-        // Make sure email reminder entries exist before trying to send them.
-        scheduleReminderDeliveries();
-        List<ReminderDelivery> deliveries = reminderDeliveryRepository
-                .findByReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
-                        "email",
-                        LocalDateTime.now()
-                );
-
-        for (ReminderDelivery delivery : deliveries) {
-            if (mailEnabled && mailSenderProvider.getIfAvailable() != null) {
-                sendReminderEmail(delivery);
-                delivery.setStatus("sent");
-            } else {
-                delivery.setStatus("simulated");
-            }
-            delivery.setSentAt(LocalDateTime.now());
-            reminderDeliveryRepository.save(delivery);
-        }
-    }
-
-    /**
      * Creates one reminder delivery entry if this rule and todo do not already have one.
      */
     private void scheduleDeliveryIfMissing(ReminderRule rule, TodoItem todoItem) {
@@ -155,28 +119,6 @@ public class ReminderService {
                     delivery.setStatus("pending");
                     return reminderDeliveryRepository.save(delivery);
                 });
-    }
-
-    /**
-     * Sends a single reminder email for the provided delivery record.
-     */
-    private void sendReminderEmail(ReminderDelivery delivery) {
-        JavaMailSender mailSender = mailSenderProvider.getIfAvailable();
-        if (mailSender == null) {
-            return;
-        }
-
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(delivery.getReminderRule().getUser().getEmail());
-        message.setSubject("Canvas todo reminder: " + delivery.getTodoItem().getTitle());
-        message.setText(
-                "Reminder: " + delivery.getTodoItem().getTitle()
-                        + "\nDue at: " + delivery.getTodoItem().getDueAt()
-                        + "\nCourse: " + (delivery.getTodoItem().getCourse() == null
-                        ? "No course"
-                        : delivery.getTodoItem().getCourse().getCourseName())
-        );
-        mailSender.send(message);
     }
 
     /**
