@@ -21,7 +21,7 @@ build-job:
     expire_in: 1 hour
 
 # javascript testing
-js-unit-test-job:
+extension-javascript-test-job:
   stage: test
   # overriding to use node.js for the js tests
   image: node:20 
@@ -30,9 +30,15 @@ js-unit-test-job:
     - cd chrome-extension
     - npm ci
     - npm test
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      # default maven path for testing reports
+      - backend/target/surefire-reports/
 
 # backend JUnit testing
-unit-test-job:   
+backend-unit-test-job:   
   stage: test    
   tags:
     - cs506
@@ -44,14 +50,18 @@ unit-test-job:
     when: always
     expire_in: 30 days
     paths:
-      # default maven path for testing reports
-      - backend/target/surefire-reports/ 
+      - backend/target/surefire-reports/
 
 # lint test stage
 lint-test-job:   
   stage: test    
   script:
-    - echo "Running Checkstyle..."
+    - echo "Running Linting Checkstyle..."
     - cd backend
     # linting command using maven linting plugin
     - mvn checkstyle:check
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - backend/target/surefire-reports/
