@@ -20,8 +20,8 @@ build-job:
       - backend/target/
     expire_in: 1 hour
 
-# javascript testing
-extension-javascript-test-job:
+# javascript (extension) testing
+extension-test-job:
   stage: test
   # overriding to use node.js for the js tests
   image: node:20 
@@ -37,8 +37,8 @@ extension-javascript-test-job:
       # default maven path for testing reports
       - backend/target/surefire-reports/
 
-# backend JUnit testing
-backend-unit-test-job:   
+# backend testing
+backend-test-job:   
   stage: test    
   tags:
     - cs506
@@ -52,8 +52,21 @@ backend-unit-test-job:
     paths:
       - backend/target/surefire-reports/
 
-# lint test stage
-lint-test-job:   
+# javascript (extension) linting
+extension-lint-job:
+  stage: test
+  script:
+    - echo "Running ESLint for JavaScript code..."
+    - cd chrome-extension
+    - npm run lint
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - backend/target/surefire-reports/
+
+# backend linting
+backend-lint-job:   
   stage: test    
   script:
     - echo "Running Linting Checkstyle..."
