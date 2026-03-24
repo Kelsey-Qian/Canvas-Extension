@@ -59,6 +59,7 @@ extension-lint-job:
   script:
     - echo "Running ESLint for JavaScript code..."
     - cd chrome-extension
+    - npm ci
     - npm run lint
   artifacts:
     when: always
