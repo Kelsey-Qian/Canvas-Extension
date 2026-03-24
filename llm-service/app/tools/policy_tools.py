@@ -71,11 +71,10 @@ def get_course_policy(course_id: int) -> str:
             for policy in policies:
                 result.append(f"## {policy['title']}")
                 result.append(f"Source: {policy['sourceType']}")
-                # HTML 태그 간단히 정리
                 content = policy['contentText'].replace('<p>', '').replace('</p>', '\n')
                 content = content.replace('<h1>', '\n# ').replace('</h1>', '\n')
                 content = content.replace('<h2>', '\n## ').replace('</h2>', '\n')
-                result.append(content[:1000])  # 처음 1000자 (더 많은 정보)
+                result.append(content[:1000])
                 result.append("\n" + "-" * 50 + "\n")
 
             return "\n".join(result)
