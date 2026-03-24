@@ -32,7 +32,7 @@ extension-test-job:
     - npm test
   artifacts:
     when: always
-    expire_in: 30 days
+    expire_in: 3 days
     paths:
       # default maven path for testing reports
       - backend/target/surefire-reports/
@@ -48,7 +48,7 @@ backend-test-job:
     - mvn test
   artifacts:
     when: always
-    expire_in: 30 days
+    expire_in: 3 days
     paths:
       - backend/target/surefire-reports/
 
@@ -63,7 +63,7 @@ extension-lint-job:
     - npm run lint
   artifacts:
     when: always
-    expire_in: 30 days
+    expire_in: 3 days
     paths:
       - backend/target/surefire-reports/
 
@@ -77,6 +77,6 @@ backend-lint-job:
     - mvn checkstyle:check
   artifacts:
     when: always
-    expire_in: 30 days
+    expire_in: 3 days
     paths:
       - backend/target/surefire-reports/
