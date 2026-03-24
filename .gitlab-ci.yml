@@ -20,7 +20,18 @@ build-job:
       - backend/target/
     expire_in: 1 hour
 
-# unit test stage
+# javascript testing
+js-unit-test-job:
+  stage: test
+  # overriding to use node.js for the js tests
+  image: node:20 
+  script:
+    - echo "Running JavaScript Jest tests..."
+    - cd chrome-extension
+    - npm ci
+    - npm test
+
+# backend JUnit testing
 unit-test-job:   
   stage: test    
   tags:
@@ -36,11 +47,11 @@ unit-test-job:
       # default maven path for testing reports
       - backend/target/surefire-reports/ 
 
-# linting stage 
+# lint test stage
 lint-test-job:   
   stage: test    
   script:
-    - echo "Running Checkstyle or standard linting..."
+    - echo "Running Checkstyle..."
     - cd backend
     # linting command using maven linting plugin
     - mvn checkstyle:check
