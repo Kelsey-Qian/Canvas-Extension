@@ -256,4 +256,15 @@
   } else {
     loadReminderBanner();
   }
+
+  /**
+  *  exporting javascript functions for testing
+  */
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+      parseTime,
+      selectReminder,
+      formatDateTime
+    };
+  }
 })();

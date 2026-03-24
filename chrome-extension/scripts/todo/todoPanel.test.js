@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-const { parseAssignments, createAssignmentItem } = require('./todoPanel.js');
+const { parseAssignments } = require('./todoPanel.js');
 
 // mocking the chrome api for jest
 global.chrome = {
