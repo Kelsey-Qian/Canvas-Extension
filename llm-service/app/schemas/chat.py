@@ -1,11 +1,34 @@
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, List
 
 class ChatRequest(BaseModel):
-    user_id: str
+    """
+    Request schema for chat messages.
+
+    - threadId: UUID of existing conversation (None = new conversation)
+    - userId: User ID from Spring authentication
+    - courseId: Canvas course context
+    - message: User's message content
+    - contextType: Canvas page type (assignment, course, etc.)
+    - pageUrl: Canvas page URL for context
+    - title: Optional session title (for new conversations)
+    """
+    threadId: Optional[str] = None
+    userId: int
+    courseId: Optional[int] = None
     message: str
-    conversation_id: Optional[str] = None
+    contextType: Optional[str] = None
+    pageUrl: Optional[str] = None
+    title: Optional[str] = None
 
 class ChatResponse(BaseModel):
-    conversation_id: str
+    """
+    Response schema for chat messages.
+
+    - threadId: UUID of the conversation (for subsequent messages)
+    - answer: AI assistant's response
+    - citations: Source references
+    """
+    threadId: str
     answer: str
+    citations: List[str] = []

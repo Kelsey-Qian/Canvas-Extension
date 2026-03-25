@@ -20,19 +20,36 @@
   }
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://*.instructure.com/*",
+        "https://canvas.wisc.edu/*"
+      ],
+      "js": [
+        "scripts/todo/todoPanel.js",
+        "scripts/reminder/reminderBanner.js",
+        "scripts/react.production.min.js",
+        "scripts/content.js",
+        "scripts/chat-launcher.js"
+      ],
+      "css": [
+        "styles/chat-launcher.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+],
+"web_accessible_resources": [
   {
+    "resources": [
+      "chat/*"
+    ],
     "matches": [
       "https://*.instructure.com/*",
       "https://canvas.wisc.edu/*"
-    ],
-    "js": [
-      "scripts/todo/todoPanel.js",
-      "scripts/reminder/reminderBanner.js"
-      ],
-    "run_at": "document_idle",
-    "all_frames": false
+    ]
   }
-  ],
+],
   "host_permissions": [
     "https://*.instructure.com/*",
     "https://canvas.wisc.edu/*",

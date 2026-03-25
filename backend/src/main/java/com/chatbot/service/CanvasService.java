@@ -1,6 +1,10 @@
 package com.chatbot.service;
 
 import com.chatbot.model.CanvasCourse;
+import com.chatbot.model.CanvasModule;
+import com.chatbot.model.CanvasModuleItem;
+import com.chatbot.model.CanvasPage;
+import com.chatbot.model.CanvasSyllabus;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.core.ParameterizedTypeReference;
@@ -11,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -33,6 +38,9 @@ public class CanvasService {
 
     public List<CanvasCourse> getActiveCourses() {
         // DELETE ONCE TOKEN IS SETUP -  hardcoded for sprint 1 deliverable since we don't have our token
+        System.out.println("DEBUG: Canvas API Token = " + (token != null ? token.substring(0, Math.min(10, token.length())) + "..." : "null"));
+        System.out.println("DEBUG: Canvas API Base URL = " + baseUrl);
+
         if ("ASKTAFORTOKEN".equals(token)) {
             System.out.println("Using mock Canvas data because the real token is missing.");
             return List.of(
@@ -41,6 +49,8 @@ public class CanvasService {
                     new CanvasCourse(1003L, "Artificial Intelligence", "COMP SCI 540")
             );
         }
+
+        System.out.println("Attempting to fetch courses from Canvas API...");
 
         // Link to user's courses
         String url = baseUrl + "/courses?enrollment_state=active";
@@ -70,9 +80,171 @@ public class CanvasService {
         } catch (Exception e) {
             // Error for invalid token
             System.out.println("Failed to fetch from Canvas: " + e.getMessage());
+            e.printStackTrace();
         }
 
         // Returns empty list if user has no classes
         return List.of();
+    }
+
+    /**
+     * Fetches syllabus information for a specific course from Canvas API.
+     * @param courseId The Canvas course ID
+     * @return CanvasSyllabus object containing syllabus body
+     */
+    public CanvasSyllabus getCourseSyllabus(Long courseId) {
+        // Mock data for development
+        if ("ASKTAFORTOKEN".equals(token)) {
+            System.out.println("Using mock syllabus data because the real token is missing.");
+            return new CanvasSyllabus(
+                courseId,
+                "Mock Course",
+                "MOCK 101",
+                "<h2>Course Syllabus</h2><p>This is a mock syllabus for testing purposes.</p>"
+            );
+        }
+
+        String url = baseUrl + "/courses/" + courseId + "?include[]=syllabus_body";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        HttpEntity<String> entity = new HttpEntity<>(headers);
+
+        try {
+            ResponseEntity<CanvasSyllabus> response = restTemplate.exchange(
+                url,
+                HttpMethod.GET,
+                entity,
+                CanvasSyllabus.class
+            );
+
+            return response.getBody();
+        } catch (Exception e) {
+            System.out.println("Failed to fetch syllabus from Canvas: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Fetches all modules for a specific course from Canvas API.
+     * @param courseId The Canvas course ID
+     * @return List of CanvasModule objects
+     */
+    public List<CanvasModule> getCourseModules(Long courseId) {
+        // Mock data for development
+        if ("ASKTAFORTOKEN".equals(token)) {
+            System.out.println("Using mock module data because the real token is missing.");
+            return List.of(
+                new CanvasModule(
+                    1L,
+                    "Week 1: Introduction",
+                    null,
+                    false,
+                    false,
+                    List.of(),
+                    1,
+                    3,
+                    null,
+                    null
+                )
+            );
+        }
+
+        String url = baseUrl + "/courses/" + courseId + "/modules?include[]=items";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        HttpEntity<String> entity = new HttpEntity<>(headers);
+
+        try {
+            ResponseEntity<List<CanvasModule>> response = restTemplate.exchange(
+                url,
+                HttpMethod.GET,
+                entity,
+                new ParameterizedTypeReference<List<CanvasModule>>() {}
+            );
+
+            return response.getBody() != null ? response.getBody() : List.of();
+        } catch (Exception e) {
+            System.out.println("Failed to fetch modules from Canvas: " + e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * Fetches all module items for a specific module from Canvas API.
+     * @param courseId The Canvas course ID
+     * @param moduleId The Canvas module ID
+     * @return List of CanvasModuleItem objects
+     */
+    public List<CanvasModuleItem> getModuleItems(Long courseId, Long moduleId) {
+        // Mock data for development
+        if ("ASKTAFORTOKEN".equals(token)) {
+            System.out.println("Using mock module item data because the real token is missing.");
+            return List.of();
+        }
+
+        String url = baseUrl + "/courses/" + courseId + "/modules/" + moduleId + "/items";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        HttpEntity<String> entity = new HttpEntity<>(headers);
+
+        try {
+            ResponseEntity<List<CanvasModuleItem>> response = restTemplate.exchange(
+                url,
+                HttpMethod.GET,
+                entity,
+                new ParameterizedTypeReference<List<CanvasModuleItem>>() {}
+            );
+
+            return response.getBody() != null ? response.getBody() : List.of();
+        } catch (Exception e) {
+            System.out.println("Failed to fetch module items from Canvas: " + e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * Fetches a specific page content from Canvas API.
+     * @param courseId The Canvas course ID
+     * @param pageUrl The page URL identifier
+     * @return CanvasPage object containing page content
+     */
+    public CanvasPage getCoursePage(Long courseId, String pageUrl) {
+        // Mock data for development
+        if ("ASKTAFORTOKEN".equals(token)) {
+            System.out.println("Using mock page data because the real token is missing.");
+            return new CanvasPage(
+                1L,
+                pageUrl,
+                "Mock Policy Page",
+                "<h2>Mock Policy Content</h2><p>This is mock policy content for testing.</p>",
+                true,
+                null,
+                null,
+                null
+            );
+        }
+
+        String url = baseUrl + "/courses/" + courseId + "/pages/" + pageUrl;
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        HttpEntity<String> entity = new HttpEntity<>(headers);
+
+        try {
+            ResponseEntity<CanvasPage> response = restTemplate.exchange(
+                url,
+                HttpMethod.GET,
+                entity,
+                CanvasPage.class
+            );
+
+            return response.getBody();
+        } catch (Exception e) {
+            System.out.println("Failed to fetch page from Canvas: " + e.getMessage());
+            return null;
+        }
     }
 }

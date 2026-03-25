@@ -6,11 +6,11 @@ import java.util.List;
  * Response payload describing a stored chat session and its transcript.
  */
 public record ChatSessionResponse(
-        Long sessionId,
-        String title,
-        Long courseId,
-        String pageUrl,
-        String contextType,
-        List<ChatTranscriptMessage> messages
+        Long threadId,        // Conversation thread ID
+        String title,         // Session title
+        Long courseId,        // Canvas course context
+        String pageUrl,       // Canvas page URL
+        String contextType,   // Canvas page type
+        List<ChatTranscriptMessage> messages  // Full conversation history
 ) {
 }

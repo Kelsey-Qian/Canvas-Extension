@@ -1,33 +1,115 @@
 import uuid
+import json
+from sqlalchemy.orm import Session
 from app.llm.model import get_chat_agent
+from app.models import ChatSession, ChatMessage
+
 
 class ChatService:
     def __init__(self):
         self.agent = get_chat_agent()
 
-    def send_message(self, user_id: str, message: str, conversation_id: str | None):
-        if conversation_id is None:
-            conversation_id = str(uuid.uuid4())
+    def send_message(
+        self,
+        db: Session,
+        thread_id: str | None,
+        user_id: int,
+        course_id: int | None,
+        message: str,
+        context_type: str | None,
+        page_url: str | None,
+        title: str | None,
+    ):
+        """
+        Process a chat message and persist the conversation to the database.
 
-        config = {
-            "configurable": {
-                "thread_id": conversation_id
-            }
-        }
+        Args:
+            db: SQLAlchemy database session
+            thread_id: Existing conversation ID (None = new conversation)
+            user_id: User ID from Spring authentication
+            course_id: Canvas course context
+            message: User's message content
+            context_type: Canvas page type
+            page_url: Canvas page URL
+            title: Session title (for new conversations)
+
+        Returns:
+            dict: {threadId, answer, citations}
+        """
+        # Step 1: Resolve or create ChatSession
+        if thread_id:
+            # Find existing session
+            session = db.query(ChatSession).filter(ChatSession.id == int(thread_id)).first()
+            if not session:
+                raise ValueError(f"Chat session {thread_id} not found")
+        else:
+            # Create new session
+            session = ChatSession(
+                user_id=user_id,
+                course_id=course_id,
+                title=title or "Canvas AI Chat",
+                canvas_page_url=page_url,
+                canvas_context_type=context_type,
+            )
+            db.add(session)
+            db.commit()
+            db.refresh(session)
+            thread_id = str(session.id)
+
+        # Step 2: Save user message to DB
+        user_message = ChatMessage(
+            session_id=session.id,
+            role_type="user",
+            content=message,
+        )
+        db.add(user_message)
+        db.commit()
+
+        # Step 3: Build context-aware message for LLM
+        full_message = message
+        if context_type or page_url or course_id:
+            context_parts = []
+            if context_type:
+                context_parts.append(f"Context: {context_type}")
+            if page_url:
+                context_parts.append(f"Page: {page_url}")
+            if course_id:
+                context_parts.append(f"Course ID: {course_id}")
+            context_info = " | ".join(context_parts)
+            full_message = f"[{context_info}]\n\n{message}"
+
+        # Step 4: Call LLM with thread_id for conversation history
+        config = {"configurable": {"thread_id": thread_id}}
 
         result = self.agent.invoke(
-            {
-                "messages": [
-                    {"role": "user", "content": message}
-                ]
-            },
+            {"messages": [{"role": "user", "content": full_message}]},
             config=config,
         )
 
         messages = result["messages"]
-        answer = messages[-1].content if messages else ""
+        answer = messages[-1].content if messages else "No response generated."
 
+        # Step 5: Generate citations
+        citations = []
+        if context_type:
+            citations.append(f"Canvas context: {context_type}")
+        if page_url:
+            citations.append(f"Page URL: {page_url}")
+        citations.append(f"Thread ID: {thread_id}")
+
+        # Step 6: Save assistant message to DB
+        assistant_message = ChatMessage(
+            session_id=session.id,
+            role_type="assistant",
+            content=answer,
+            citations_json=json.dumps(citations) if citations else None,
+        )
+        db.add(assistant_message)
+        db.commit()
+
+        # Step 7: Return response with threadId
         return {
-            "conversation_id": conversation_id,
+            "threadId": thread_id,
             "answer": answer,
+            "citations": citations,
         }
