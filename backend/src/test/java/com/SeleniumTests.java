@@ -7,7 +7,7 @@ import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
 
-public class CanvasExtensionTest {
+public class SeleniumTests {
 
     // creates our selenium driver for initialization and testing
     WebDriver driver;
@@ -44,7 +44,7 @@ public class CanvasExtensionTest {
         * @author Nathan Kavan
     */
     @Test
-    public void myFirstTest() {
+    public void testInjectedToDoList() {
         assertTrue(true); 
     }
 
