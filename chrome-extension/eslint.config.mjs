@@ -2,7 +2,18 @@ import js from "@eslint/js";
 import globals from "globals";
 
 export default [
+  // 1. GLOBAL IGNORES (Add this first)
+  {
+    ignores: [
+      "**/assets/*.js", 
+      "**/dist/**", 
+      "**/build/**",
+      "chat/assets/**"
+    ]
+  },
+
   js.configs.recommended,
+  
   {
     languageOptions: {
       ecmaVersion: "latest",
