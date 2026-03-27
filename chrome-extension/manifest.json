@@ -33,7 +33,8 @@
         "scripts/chat-launcher.js"
       ],
       "css": [
-        "styles/chat-launcher.css"
+        "styles/chat-launcher.css",
+        "styles/todoPanel.css"
       ],
       "run_at": "document_idle",
       "all_frames": false
