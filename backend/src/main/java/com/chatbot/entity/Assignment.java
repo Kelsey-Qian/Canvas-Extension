@@ -49,6 +49,9 @@ public class Assignment extends BaseTimeEntity {
     @Column(name = "html_url")
     private String htmlUrl;
 
+    @Column(name = "rubric_json", columnDefinition = "JSON")
+    private String rubricJson;
+
     public Long getId() {
         return id;
     }
@@ -115,5 +118,13 @@ public class Assignment extends BaseTimeEntity {
 
     public void setHtmlUrl(String htmlUrl) {
         this.htmlUrl = htmlUrl;
+    }
+
+    public String getRubricJson() {
+        return rubricJson;
+    }
+
+    public void setRubricJson(String rubricJson) {
+        this.rubricJson = rubricJson;
     }
 }
