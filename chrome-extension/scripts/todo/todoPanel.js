@@ -117,16 +117,19 @@ function createAssignmentItem(item) {
   const textContainer = document.createElement("div");
   textContainer.classList.add("canvas-exten-todo-text-container");
 
-  const itemTitle = document.createElement("div");
+  const itemTitle = document.createElement("a");
   itemTitle.classList.add("canvas-exten-todo-item-title");
   itemTitle.textContent = item.title;
+  itemTitle.href = item.url; 
+  itemTitle.style.textDecoration = "none"; 
+  itemTitle.style.color = "inherit";
 
   const metaContainer = document.createElement("div");
   metaContainer.classList.add("canvas-exten-todo-meta-container");
 
   const itemCourse = document.createElement("div");
   itemCourse.classList.add("canvas-exten-todo-item-course");
-  itemCourse.textContent = item.course; 
+  itemCourse.textContent = item.course;
 
   const itemDue = document.createElement("div");
   itemDue.classList.add("canvas-exten-todo-item-due");
