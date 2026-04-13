@@ -30,7 +30,8 @@
         "scripts/reminder/reminderBanner.js",
         "scripts/react.production.min.js",
         "scripts/content.js",
-        "scripts/chat-launcher.js"
+        "scripts/chat-launcher.js",
+        "scripts/calendar/calendar.js"
       ],
       "css": [
         "styles/chat-launcher.css",
