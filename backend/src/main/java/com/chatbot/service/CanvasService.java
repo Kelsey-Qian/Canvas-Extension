@@ -38,10 +38,6 @@ public class CanvasService {
     }
 
     public List<CanvasCourse> getActiveCourses() {
-        // DELETE ONCE TOKEN IS SETUP -  hardcoded for sprint 1 deliverable since we don't have our token
-        System.out.println("DEBUG: Canvas API Token = " + (token != null ? token.substring(0, Math.min(10, token.length())) + "..." : "null"));
-        System.out.println("DEBUG: Canvas API Base URL = " + baseUrl);
-
         if ("ASKTAFORTOKEN".equals(token)) {
             System.out.println("Using mock Canvas data because the real token is missing.");
             return List.of(
