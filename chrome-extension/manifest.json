@@ -26,6 +26,11 @@
         "https://canvas.wisc.edu/*"
       ],
       "js": [
+        "scripts/todo/todoStyles.js",
+        "scripts/todo/todoApi.js",
+        "scripts/todo/todoParse.js",
+        "scripts/todo/todoRender.js",
+        "scripts/todo/todoModal.js",
         "scripts/todo/todoPanel.js",
         "scripts/reminder/reminderBanner.js",
         "scripts/react.production.min.js",
