@@ -60,3 +60,11 @@ function groupAssignments(assignments) {
   });
   return groups;
 }
+
+
+/**
+ * exporting javascript functions for testing
+ */
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {parseAssignments};
+}
