@@ -305,3 +305,16 @@ function setupObserver() {
   };
   tryInject();
 }
+
+/**
+ *  exporting javascript functions for testing
+ */
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    parseAssignments,
+    createAssignmentItem,
+    injectCustomSidebar,
+    fetchTodoAssignments,
+    getCanvasToken
+  };
+}
