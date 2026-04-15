@@ -16,7 +16,11 @@ def get_chat_agent():
     """
     return create_agent(
         model=settings.model_name,
-        tools=[get_course_list, get_course_policy, sync_course_policy],
+        tools=[
+            get_course_list,
+            get_course_policy,
+            sync_course_policy,
+        ],
         system_prompt=SYSTEM_PROMPT,
         checkpointer=_checkpointer,
         middleware=[

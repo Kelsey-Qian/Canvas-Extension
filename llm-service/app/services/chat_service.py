@@ -19,6 +19,7 @@ class ChatService:
         context_type: str | None,
         page_url: str | None,
         title: str | None,
+        page_context: str | None = None,
     ):
         """
         Process a chat message and persist the conversation to the database.
@@ -67,7 +68,7 @@ class ChatService:
 
         # Step 3: Build context-aware message for LLM
         full_message = message
-        if context_type or page_url or course_id:
+        if context_type or page_url or course_id or page_context:
             context_parts = []
             if context_type:
                 context_parts.append(f"Context: {context_type}")
@@ -75,8 +76,13 @@ class ChatService:
                 context_parts.append(f"Page: {page_url}")
             if course_id:
                 context_parts.append(f"Course ID: {course_id}")
+
             context_info = " | ".join(context_parts)
             full_message = f"[{context_info}]\n\n{message}"
+
+            # Include current page content if available
+            if page_context:
+                full_message += f"\n\n---\nCurrent Page Content:\n{page_context}\n---"
 
         # Step 4: Call LLM with thread_id for conversation history
         config = {"configurable": {"thread_id": thread_id}}
