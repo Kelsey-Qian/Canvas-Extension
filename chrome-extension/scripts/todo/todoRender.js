@@ -157,3 +157,10 @@ function renderNewTaskInSidebar(item) {
 
   updateProgressBar();
 }
+
+/**
+ * exporting javascript functions for testing
+ */
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {createAssignmentItem};
+}
