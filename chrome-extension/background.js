@@ -5,6 +5,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     chrome.storage.sync.get(["canvasToken"], (result) => {
       sendResponse({ canvasToken: result.canvasToken || null });
     });
+
+    if (message.type === "fetchCourses") {
+      const token = message.token;
+      chrome.storage.sync.get(["canvasToken"], (result) => {
+        const token = result.canvasToken;
+        if (!token) { sendResponse({ data: [] }); return; }
+
+        fetch("https://canvas.wisc.edu/api/v1/courses?per_page=100&enrollment_state=active", {
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Content-Type": "application/json"
+          }
+        })
+          .then(r => r.json())
+          .then(data => sendResponse({ data: Array.isArray(data) ? data : [] }))
+          .catch(() => sendResponse({ data: [] }));
+      });
+    }
     return true; // Keeps the message channel open for async response
   }
 
