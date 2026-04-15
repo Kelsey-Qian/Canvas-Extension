@@ -27,6 +27,8 @@ export async function getUserPreferences(): Promise<UserPreferences> {
  * @returns Chat response with threadId and messages
  */
 export async function sendChatMessage(request: ChatRequest): Promise<ChatResponse> {
+  console.log('[DEBUG API] Sending request:', request);
+
   const response = await fetch(`${API_BASE_URL}/api/chat/messages`, {
     method: 'POST',
     headers: {
@@ -35,11 +37,17 @@ export async function sendChatMessage(request: ChatRequest): Promise<ChatRespons
     body: JSON.stringify(request),
   });
 
+  console.log('[DEBUG API] Response received:', response.status, response.statusText);
+
   if (!response.ok) {
     throw new Error(`Failed to send message: ${response.statusText}`);
   }
 
-  return response.json();
+  console.log('[DEBUG API] Parsing JSON...');
+  const data = await response.json();
+  console.log('[DEBUG API] JSON parsed:', data);
+
+  return data;
 }
 
 /**
