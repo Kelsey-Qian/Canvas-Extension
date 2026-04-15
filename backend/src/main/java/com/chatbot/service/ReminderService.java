@@ -32,22 +32,27 @@ import java.util.List;
 public class ReminderService {
 
     private static final Logger log = LoggerFactory.getLogger(ReminderService.class);
+    private static final String POPUP_CHANNEL = "in_app_popup";
+    private static final int DEFAULT_POPUP_OFFSET_MINUTES = 30;
 
     private final TodoItemRepository todoItemRepository;
     private final ReminderRuleRepository reminderRuleRepository;
     private final ReminderDeliveryRepository reminderDeliveryRepository;
     private final CurrentUserService currentUserService;
+    private final ReminderCanvasSyncService reminderCanvasSyncService;
 
     public ReminderService(
             TodoItemRepository todoItemRepository,
             ReminderRuleRepository reminderRuleRepository,
             ReminderDeliveryRepository reminderDeliveryRepository,
-            CurrentUserService currentUserService
+            CurrentUserService currentUserService,
+            ReminderCanvasSyncService reminderCanvasSyncService
     ) {
         this.todoItemRepository = todoItemRepository;
         this.reminderRuleRepository = reminderRuleRepository;
         this.reminderDeliveryRepository = reminderDeliveryRepository;
         this.currentUserService = currentUserService;
+        this.reminderCanvasSyncService = reminderCanvasSyncService;
     }
 
     /**
@@ -61,8 +66,10 @@ public class ReminderService {
      * @return active in-app popup reminders ready for display, ordered by scheduled time
      */
     @Transactional
-    public List<ReminderResponse> getActivePopupReminders() {
+    public List<ReminderResponse> getActivePopupReminders(String canvasToken) {
         AppUser user = currentUserService.getDefaultUser();
+        ensurePopupRuleExists(user);
+        reminderCanvasSyncService.syncTodoAssignments(user, canvasToken);
 
         // Generate any missing delivery entries before reading the active list
         // so reminders for recently added to-do items are immediately visible.
@@ -70,9 +77,7 @@ public class ReminderService {
 
         List<ReminderResponse> active = reminderDeliveryRepository
                 .findByReminderRuleUserIdAndReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
-                        user.getId(),
-                        "in_app_popup",
-                        LocalDateTime.now()
+                        user.getId(), POPUP_CHANNEL, LocalDateTime.now()
                 )
                 .stream()
                 .map(this::toResponse)
@@ -101,13 +106,14 @@ public class ReminderService {
 
         ReminderDelivery delivery = reminderDeliveryRepository
                 .findByIdAndReminderRuleUserIdAndReminderRuleChannelAndSentAtIsNull(
-                        deliveryId,
-                        user.getId(),
-                        "in_app_popup"
+                        deliveryId, user.getId(), POPUP_CHANNEL
                 )
                 .orElseThrow(() -> {
-                    log.warn("Dismiss rejected: delivery {} not found or already handled for user {}",
-                            deliveryId, user.getId());
+                    log.warn(
+                            "Dismiss rejected: delivery {} not found or already handled for user {}",
+                            deliveryId,
+                            user.getId()
+                    );
                     return new IllegalArgumentException("Active popup reminder not found");
                 });
 
@@ -133,7 +139,8 @@ public class ReminderService {
     @Scheduled(fixedDelayString = "${app.reminders.poll-ms:60000}")
     @Transactional
     public void scheduleReminderDeliveries() {
-        List<TodoItem> todoItems = todoItemRepository.findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed");
+        List<TodoItem> todoItems = todoItemRepository
+                .findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed");
         int created = 0;
 
         for (TodoItem todoItem : todoItems) {
@@ -142,7 +149,9 @@ public class ReminderService {
                 continue;
             }
 
-            List<ReminderRule> rules = reminderRuleRepository.findByUserIdAndEnabledTrue(todoItem.getUser().getId());
+            ensurePopupRuleExists(todoItem.getUser());
+            List<ReminderRule> rules = reminderRuleRepository
+                    .findByUserIdAndEnabledTrue(todoItem.getUser().getId());
             for (ReminderRule rule : rules) {
                 if (scheduleDeliveryIfMissing(rule, todoItem)) {
                     created++;
@@ -171,7 +180,9 @@ public class ReminderService {
      *         one already existed for this rule and to-do pair
      */
     private boolean scheduleDeliveryIfMissing(ReminderRule rule, TodoItem todoItem) {
-        if (reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(rule.getId(), todoItem.getId()).isPresent()) {
+        if (reminderDeliveryRepository
+                .findByReminderRuleIdAndTodoItemId(rule.getId(), todoItem.getId())
+                .isPresent()) {
             // A delivery entry already exists for this rule and to-do pair.
             return false;
         }
@@ -183,6 +194,18 @@ public class ReminderService {
         delivery.setStatus("pending");
         reminderDeliveryRepository.save(delivery);
         return true;
+    }
+
+    private ReminderRule ensurePopupRuleExists(AppUser user) {
+        return reminderRuleRepository.findByUserIdAndChannel(user.getId(), POPUP_CHANNEL)
+                .orElseGet(() -> {
+                    ReminderRule defaultRule = new ReminderRule();
+                    defaultRule.setUser(user);
+                    defaultRule.setChannel(POPUP_CHANNEL);
+                    defaultRule.setOffsetMinutes(DEFAULT_POPUP_OFFSET_MINUTES);
+                    defaultRule.setEnabled(true);
+                    return reminderRuleRepository.save(defaultRule);
+                });
     }
 
     /**

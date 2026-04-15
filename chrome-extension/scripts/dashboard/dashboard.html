@@ -7,6 +7,12 @@
     body { font-family: Arial; width: 250px; padding: 10px; }
     input { width: 100%; margin-bottom: 10px; padding: 5px; }
     button { width: 100%; padding: 5px; }
+
+    /* --- ylim76: reminder settings panel styles --- */
+    select { width: 100%; margin-bottom: 10px; padding: 5px; box-sizing: border-box; }
+    .ylim76-section { margin-top: 14px; }
+    .ylim76-section label { display: block; margin-bottom: 4px; font-size: 13px; }
+    /* --- end ylim76 --- */
   </style>
 </head>
 <body>
@@ -15,6 +21,27 @@
   <button id="saveBtn">Save Token</button>
   <div id="status"></div>
 
+  <!--
+    ylim76: Reminder notification interval selector.
+    All ids are namespaced to ylim76 to avoid collisions with teammate-owned
+    elements. Wired by scripts/reminder/reminderSettings.js — no changes to
+    teammate-owned dashboard.js were made.
+  -->
+  <div class="ylim76-section">
+    <h3>Reminder Settings</h3>
+    <label for="ylim76-intervalSelect">Notify me before due date:</label>
+    <select id="ylim76-intervalSelect">
+      <option value="15">15 minutes</option>
+      <option value="30">30 minutes</option>
+      <option value="60">1 hour</option>
+      <option value="1440">1 day</option>
+    </select>
+    <div id="ylim76-reminderStatus"></div>
+  </div>
+  <!-- end ylim76 -->
+
   <script src="dashboard.js"></script>
+  <!-- ylim76: reminder settings logic, isolated in reminder-owned script -->
+  <script src="../reminder/reminderSettings.js"></script>
 </body>
 </html>

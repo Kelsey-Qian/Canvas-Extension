@@ -1,11 +1,16 @@
 package com.chatbot.controller;
 
 import com.chatbot.dto.ReminderResponse;
+import com.chatbot.dto.ReminderRuleResponse;
+import com.chatbot.dto.ReminderRuleUpdateRequest;
+import com.chatbot.service.ReminderRuleService;
 import com.chatbot.service.ReminderService;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -30,14 +35,17 @@ import java.util.List;
 public class ReminderController {
 
     private final ReminderService reminderService;
+    private final ReminderRuleService reminderRuleService;
 
     /**
-     * Constructs the controller with the reminder service dependency.
+     * Constructs the controller with its service dependencies.
      *
-     * @param reminderService service that contains all reminder business logic
+     * @param reminderService     service that contains reminder delivery business logic
+     * @param reminderRuleService service that manages reminder rule retrieval and updates
      */
-    public ReminderController(ReminderService reminderService) {
+    public ReminderController(ReminderService reminderService, ReminderRuleService reminderRuleService) {
         this.reminderService = reminderService;
+        this.reminderRuleService = reminderRuleService;
     }
 
     /**
@@ -56,8 +64,10 @@ public class ReminderController {
      * @return active in-app popup reminder payloads ordered by scheduled time
      */
     @GetMapping("/active")
-    public List<ReminderResponse> getActivePopupReminders() {
-        return reminderService.getActivePopupReminders();
+    public List<ReminderResponse> getActivePopupReminders(
+            @RequestHeader(value = "X-Canvas-Token", required = false) String canvasToken
+    ) {
+        return reminderService.getActivePopupReminders(canvasToken);
     }
 
     /**
@@ -82,5 +92,47 @@ public class ReminderController {
     @PatchMapping("/{deliveryId}/dismiss")
     public ReminderResponse dismissPopupReminder(@PathVariable Long deliveryId) {
         return reminderService.dismissPopupReminder(deliveryId);
+    }
+
+    /**
+     * Returns the current user's in-app popup reminder rule.
+     *
+     * <p>When no rule exists yet a default 30-minute rule is created
+     * automatically so the extension popup always has a value to display.
+     *
+     * <p>HTTP responses:
+     * <ul>
+     *   <li>{@code 200 OK} — the current popup reminder rule</li>
+     * </ul>
+     *
+     * @return the popup reminder rule for the current user
+     */
+    @GetMapping("/rules")
+    public ReminderRuleResponse getPopupRule() {
+        return reminderRuleService.getPopupRule();
+    }
+
+    /**
+     * Updates the notification interval or enabled state of a popup reminder rule.
+     *
+     * <p>Only fields present in the request body are applied. Omitting a field
+     * leaves its current value unchanged.
+     *
+     * <p>HTTP responses:
+     * <ul>
+     *   <li>{@code 200 OK} — the updated reminder rule</li>
+     *   <li>{@code 400 Bad Request} — the rule does not exist or belongs to a different user</li>
+     * </ul>
+     *
+     * @param id      identifier of the rule to update
+     * @param request fields to update; {@code null} fields are ignored
+     * @return the updated reminder rule
+     */
+    @PatchMapping("/rules/{id}")
+    public ReminderRuleResponse updatePopupRule(
+            @PathVariable Long id,
+            @RequestBody ReminderRuleUpdateRequest request
+    ) {
+        return reminderRuleService.updatePopupRule(id, request.offsetMinutes(), request.enabled());
     }
 }
