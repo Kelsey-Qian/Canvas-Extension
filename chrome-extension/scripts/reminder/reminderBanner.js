@@ -246,6 +246,55 @@
   // ---------------------------------------------------------------------------
 
   /**
+   * Reads the Canvas API token previously saved by the teammate-owned token
+   * entry flow without duplicating any token storage logic in the reminder
+   * feature.
+   *
+   * The token is requested from the background service worker so this reminder
+   * content script can reuse the shared extension storage contract instead of
+   * reaching into storage directly.
+   *
+   * @returns {Promise<string|null>} Resolves with the saved Canvas token or null.
+   */
+  function getCanvasToken() {
+    return new Promise((resolve) => {
+      if (!globalThis.chrome?.runtime?.sendMessage) {
+        resolve(null);
+        return;
+      }
+
+      chrome.runtime.sendMessage({ type: "getCanvasToken" }, (response) => {
+        if (chrome.runtime.lastError) {
+          resolve(null);
+          return;
+        }
+
+        resolve(response?.canvasToken || null);
+      });
+    });
+  }
+
+  /**
+   * Builds request headers for reminder API calls.
+   *
+   * The saved Canvas token is forwarded in a namespaced header so the reminder
+   * backend can opt into using the same user-supplied token without requiring a
+   * second token entry flow for the reminder feature.
+   *
+   * @returns {Promise<Record<string, string>>} Resolves with request headers.
+   */
+  async function buildReminderRequestHeaders() {
+    const canvasToken = await getCanvasToken();
+    if (!canvasToken) {
+      return {};
+    }
+
+    return {
+      "X-Canvas-Token": canvasToken,
+    };
+  }
+
+  /**
    * Fetches the list of active popup reminders from the backend reminder API.
    *
    * The request is routed through fetchWithTimeout so it is automatically
@@ -256,14 +305,18 @@
    * @returns {Promise<Object[]>} Resolves with the reminder array on success.
    * @throws {Error} Rejects when the HTTP status is not OK or the request times out.
    */
-  function getReminderData() {
-    return fetchWithTimeout(`${REMINDER_API_BASE_URL}/api/reminders/active`).then((response) => {
-      if (!response.ok) {
-        throw new Error(`Load failed with HTTP ${response.status}`);
-      }
+  async function getReminderData() {
+    const headers = await buildReminderRequestHeaders();
+    const response = await fetchWithTimeout(
+      `${REMINDER_API_BASE_URL}/api/reminders/active`,
+      { headers }
+    );
 
-      return response.json();
-    });
+    if (!response.ok) {
+      throw new Error(`Load failed with HTTP ${response.status}`);
+    }
+
+    return response.json();
   }
 
   // ---------------------------------------------------------------------------
@@ -336,9 +389,13 @@
       dismissButton.textContent = "Dismissing...";
 
       try {
+        const headers = await buildReminderRequestHeaders();
         const response = await fetchWithTimeout(
           `${REMINDER_API_BASE_URL}/api/reminders/${reminder.deliveryId}/dismiss`,
-          { method: "PATCH" }
+          {
+            method: "PATCH",
+            headers,
+          }
         );
 
         if (!response.ok) {

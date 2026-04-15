@@ -20,6 +20,19 @@ describe('Reminder Banner pop up and logic', () => {
   beforeEach(() => {
     document.body.innerHTML = '';
     jest.resetModules();
+    global.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage: jest.fn((message, callback) => {
+          if (message.type === 'getCanvasToken') {
+            callback({ canvasToken: 'shared-token-123' });
+            return;
+          }
+
+          callback({});
+        }),
+      },
+    };
     // Provide an empty reminder list by default so utility-focused tests can
     // import the module without triggering noisy network errors.
     global.fetch = jest.fn().mockResolvedValue(createJsonResponse([]));
@@ -91,6 +104,9 @@ describe('Reminder Banner pop up and logic', () => {
       expect(global.fetch).toHaveBeenCalledWith(
         'http://localhost:8080/api/reminders/active',
         expect.objectContaining({
+          headers: {
+            'X-Canvas-Token': 'shared-token-123',
+          },
           signal: expect.any(AbortSignal),
         })
       );
@@ -137,6 +153,9 @@ describe('Reminder Banner pop up and logic', () => {
         2,
         'http://localhost:8080/api/reminders/9001/dismiss',
         expect.objectContaining({
+          headers: {
+            'X-Canvas-Token': 'shared-token-123',
+          },
           method: 'PATCH',
           signal: expect.any(AbortSignal),
         })
