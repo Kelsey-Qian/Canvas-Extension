@@ -12,10 +12,17 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * Exposes reminder endpoints used by the extension client.
+ * Exposes reminder endpoints consumed by the Chrome extension content script.
  *
- * This controller returns popup reminders that should be shown now
- * and lets the client dismiss one popup reminder after the user handles it.
+ * <p>The extension polls {@code GET /api/reminders/active} on page load and at
+ * a regular interval to determine whether a reminder banner should be shown on
+ * the current Canvas page. When the student dismisses a banner the extension
+ * calls {@code PATCH /api/reminders/{deliveryId}/dismiss} to record the action
+ * in the backend so the same reminder is not shown again.
+ *
+ * <p>All endpoints use {@code @CrossOrigin(origins = "*")} so the extension
+ * content script, which runs in the Canvas page origin, is permitted to call
+ * the locally hosted backend during development and demo sessions.
  */
 @RestController
 @RequestMapping("/api/reminders")
@@ -25,40 +32,55 @@ public class ReminderController {
     private final ReminderService reminderService;
 
     /**
-     * Saves the service dependency used by every reminder endpoint in this controller.
+     * Constructs the controller with the reminder service dependency.
      *
-     * @param reminderService service that contains the reminder business logic.
+     * @param reminderService service that contains all reminder business logic
      */
     public ReminderController(ReminderService reminderService) {
         this.reminderService = reminderService;
     }
 
     /**
-     * Returns popup reminders that are already due for the current user.
+     * Returns popup reminders that are currently due for the active user.
      *
-     * @return active in-app reminder payloads
+     * <p>The service generates any missing delivery entries before reading the
+     * active list, so reminders for recently created to-do items are included
+     * in the response without delay. The extension displays the highest-priority
+     * reminder from this list as a floating in-page banner.
+     *
+     * <p>HTTP responses:
+     * <ul>
+     *   <li>{@code 200 OK} — zero or more active reminder payloads</li>
+     * </ul>
+     *
+     * @return active in-app popup reminder payloads ordered by scheduled time
      */
     @GetMapping("/active")
     public List<ReminderResponse> getActivePopupReminders() {
-        // Ask the service for popup reminders that should already be visible now.
         return reminderService.getActivePopupReminders();
     }
 
     /**
-     * Hides one popup reminder by marking it as handled for the current user.
+     * Marks one popup reminder as dismissed so it is no longer returned by the
+     * active endpoint and the extension removes the banner from the page.
      *
-     * This endpoint is used after the user closes or dismisses a popup reminder.
-     * The delivery id tells the backend which reminder entry should be updated.
+     * <p>The service validates that the delivery belongs to the current user,
+     * is a popup reminder, and has not already been handled before recording
+     * the dismissal. The extension calls this endpoint when the student clicks
+     * the Dismiss button on the in-page reminder banner.
      *
-     * If the reminder exists and still belongs to the current user,
-     * the service marks it as handled and returns the updated reminder data.
+     * <p>HTTP responses:
+     * <ul>
+     *   <li>{@code 200 OK} — updated reminder payload with status {@code dismissed}</li>
+     *   <li>{@code 400 Bad Request} — the delivery does not exist, belongs to a
+     *       different user, is not a popup reminder, or was already dismissed</li>
+     * </ul>
      *
-     * @param deliveryId reminder entry to hide.
-     * @return the updated reminder after it is handled.
+     * @param deliveryId identifier of the reminder delivery entry to dismiss
+     * @return the updated reminder response after the dismissal is recorded
      */
     @PatchMapping("/{deliveryId}/dismiss")
     public ReminderResponse dismissPopupReminder(@PathVariable Long deliveryId) {
-        // Forward the dismiss request to the service and return the updated reminder.
         return reminderService.dismissPopupReminder(deliveryId);
     }
 }
