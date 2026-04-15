@@ -7,6 +7,8 @@
  * Depends on: todoApi.js, todoParse.js, todoRender.js
  */
 
+/* global fetchUserCourses, extractCourseCode, saveUserTask, renderNewTaskInSidebar, parseUserTasks */
+
 /**
  * Builds the inline form panel and inserts it as the second child of the
  * sidebar widget (right after the banner). Safe to call multiple times.
