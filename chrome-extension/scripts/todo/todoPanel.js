@@ -31,6 +31,13 @@ async function loadCanvasTodo() {
   const canvasToken = await getCanvasToken();
   if (!canvasToken) return;
 
+  // Fetch saved preferences (theme, sidebarCollapsed) so the sidebar is
+  // rendered in the state the user last left it in. Falls back to cached
+  // defaults when the backend is unavailable.
+  if (window.canvasExtPreferences) {
+    await window.canvasExtPreferences.getPreferences();
+  }
+
   const [todoItems, userTaskItems] = await Promise.all([
     fetchTodoAssignments(canvasToken),
     fetchUserTasks()
@@ -57,9 +64,15 @@ function injectCustomSidebar(assignments = []) {
 
   const groups = groupAssignments(assignments);
 
+  const prefs = window.canvasExtPreferences
+    ? window.canvasExtPreferences.getCachedPreferences()
+    : { theme: "light", sidebarCollapsed: false };
+
   const customWidget = document.createElement("div");
   customWidget.id = "custom-canvas-todo";
   customWidget.classList.add("canvas-exten-todo-widget");
+  // Apply saved theme as a data attribute so styles can theme off of it.
+  customWidget.dataset.theme = prefs.theme;
 
   // ── Banner ──
   const banner = document.createElement("div");
@@ -68,6 +81,16 @@ function injectCustomSidebar(assignments = []) {
   const bannerTitle = document.createElement("span");
   bannerTitle.classList.add("canvas-exten-todo-banner-title");
   bannerTitle.textContent = "To-Do List";
+  // Clicking the title toggles the sidebar collapsed/expanded state and
+  // persists it so the preference survives reloads.
+  bannerTitle.style.cursor = "pointer";
+  bannerTitle.addEventListener("click", () => {
+    const nextCollapsed = !customWidget.classList.contains("canvas-exten-todo-collapsed");
+    applySidebarCollapsed(customWidget, nextCollapsed);
+    if (window.canvasExtPreferences) {
+      window.canvasExtPreferences.updatePreferences({ sidebarCollapsed: nextCollapsed });
+    }
+  });
 
   const addBtn = document.createElement("button");
   addBtn.classList.add("canvas-exten-todo-add-btn");
@@ -96,7 +119,24 @@ function injectCustomSidebar(assignments = []) {
 
   customWidget.appendChild(content);
   rightSide.prepend(customWidget);
+  applySidebarCollapsed(customWidget, prefs.sidebarCollapsed);
   canvasTodoInjected = true;
+}
+
+/**
+ * Toggles the collapsed class and hides the content area so the sidebar
+ * behaves like a collapsible panel.
+ */
+function applySidebarCollapsed(widget, collapsed) {
+  const content = widget.querySelector(".canvas-exten-todo-content");
+  if (!content) return;
+  if (collapsed) {
+    widget.classList.add("canvas-exten-todo-collapsed");
+    content.style.display = "none";
+  } else {
+    widget.classList.remove("canvas-exten-todo-collapsed");
+    content.style.display = "";
+  }
 }
 
 /**

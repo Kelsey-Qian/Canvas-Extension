@@ -443,6 +443,17 @@
       return;
     }
 
+    // Respect the user's saved preference toggles. Popup reminders may be
+    // disabled at the reminder level (remindersEnabled) or only for the
+    // in-page banner (popupRemindersEnabled); in either case, never render.
+    if (globalThis.canvasExtPreferences) {
+      const prefs = globalThis.canvasExtPreferences.getCachedPreferences();
+      if (!prefs.remindersEnabled || !prefs.popupRemindersEnabled) {
+        removeBanner();
+        return;
+      }
+    }
+
     try {
       const reminders = await getReminderData();
 
@@ -516,14 +527,24 @@
   // Using { once: true } ensures the listener is automatically removed after
   // the first DOMContentLoaded event so it does not fire on subsequent
   // navigations within the same page lifecycle.
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      loadReminderBanner();
-      startPolling();
-    }, { once: true });
-  } else {
+  /**
+   * Warms the preferences cache (if the preferences API module loaded) and
+   * then kicks off the initial banner load. This ensures the remindersEnabled
+   * and popupRemindersEnabled toggles are honored on the very first render
+   * instead of waiting for the second polling tick.
+   */
+  async function bootstrap() {
+    if (globalThis.canvasExtPreferences) {
+      await globalThis.canvasExtPreferences.getPreferences();
+    }
     loadReminderBanner();
     startPolling();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bootstrap, { once: true });
+  } else {
+    bootstrap();
   }
 
   /**
