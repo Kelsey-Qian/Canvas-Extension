@@ -46,6 +46,16 @@ public interface TodoItemRepository extends JpaRepository<TodoItem, Long> {
     Optional<TodoItem> findByIdAndUserId(Long id, Long userId);
 
     /**
+     * Finds one todo by user, source type, and details field.
+     *
+     * @param userId local user identifier
+     * @param sourceType source marker for todo rows
+     * @param details details value (used as URL for Canvas-backed tasks)
+     * @return matching todo when present
+     */
+    Optional<TodoItem> findByUserIdAndSourceTypeAndDetails(Long userId, String sourceType, String details);
+
+    /**
      * Deletes expired todos (with due dates in the past) for one user.
      *
      * @param userId local user identifier

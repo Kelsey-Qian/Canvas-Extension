@@ -18,7 +18,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               description: task.details || null,
               course: task.courseName || null,
               due_date: task.dueAt || null,
-              status: task.status || "pending"
+              status: task.status || "pending",
+              source_type: task.sourceType || "custom",
+              url: task.sourceType === "canvas_external" ? (task.details || null) : null
             }))
           : [];
 
@@ -108,12 +110,56 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             description: taskResponse.details || null,
             course: taskResponse.courseName || null,
             due_date: taskResponse.dueAt || null,
-            status: taskResponse.status || "completed"
+            status: taskResponse.status || "completed",
+            source_type: taskResponse.sourceType || "custom",
+            url: taskResponse.sourceType === "canvas_external" ? (taskResponse.details || null) : null
           }
         });
       })
       .catch((error) => {
         console.error("Error completing user task:", error);
+        sendResponse({ data: null });
+      });
+
+    return true;
+  }
+
+  if (message.type === "setCanvasTaskStatus") {
+    const task = message.task || {};
+    const payload = {
+      title: task.title || null,
+      courseName: task.course || null,
+      dueAt: task.due_date || null,
+      url: task.url || null,
+      completed: Boolean(message.completed)
+    };
+
+    fetch(`${TODO_API_BASE_URL}/api/todos/canvas-status`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to persist canvas task status: ${response.status}`);
+        }
+
+        const taskResponse = await response.json();
+        sendResponse({
+          data: {
+            id: taskResponse.id,
+            title: taskResponse.title,
+            description: taskResponse.details || null,
+            course: taskResponse.courseName || null,
+            due_date: taskResponse.dueAt || null,
+            status: taskResponse.status || "pending",
+            source_type: taskResponse.sourceType || "canvas_external",
+            url: taskResponse.details || null
+          }
+        });
+      })
+      .catch((error) => {
+        console.error("Error persisting canvas task status:", error);
         sendResponse({ data: null });
       });
 

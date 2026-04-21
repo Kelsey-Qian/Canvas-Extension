@@ -2,6 +2,7 @@ package com.chatbot.service;
 
 import com.chatbot.dto.TodoRequest;
 import com.chatbot.dto.TodoResponse;
+import com.chatbot.dto.CanvasTaskStatusRequest;
 import com.chatbot.entity.AppUser;
 import com.chatbot.entity.Course;
 import com.chatbot.entity.TodoItem;
@@ -26,6 +27,7 @@ import java.util.UUID;
 @Service
 public class TodoService {
     private static final Logger log = LoggerFactory.getLogger(TodoService.class);
+    private static final String CANVAS_EXTERNAL_SOURCE_TYPE = "canvas_external";
 
     private final TodoItemRepository todoItemRepository;
     private final CourseRepository courseRepository;
@@ -117,6 +119,48 @@ public class TodoService {
                 .orElseThrow(() -> new IllegalArgumentException("Todo not found"));
         todoItem.setStatus("pending");
         todoItem.setCompletedAt(null);
+        return toResponse(todoItemRepository.save(todoItem));
+    }
+
+    /**
+     * Upserts completion status for a Canvas task identified by URL.
+     *
+     * @param request Canvas task status payload
+     * @return persisted todo response
+     */
+    @Transactional
+    public TodoResponse upsertCanvasTaskStatus(CanvasTaskStatusRequest request) {
+        if (request.url() == null || request.url().isBlank()) {
+            throw new IllegalArgumentException("Canvas task URL is required");
+        }
+
+        AppUser user = currentUserService.getDefaultUser();
+        TodoItem todoItem = todoItemRepository.findByUserIdAndSourceTypeAndDetails(
+                user.getId(),
+                CANVAS_EXTERNAL_SOURCE_TYPE,
+                request.url().trim()
+        ).orElseGet(TodoItem::new);
+
+        todoItem.setUser(user);
+        todoItem.setSourceType(CANVAS_EXTERNAL_SOURCE_TYPE);
+        todoItem.setTitle(request.title() == null || request.title().isBlank() ? "Untitled" : request.title().trim());
+        todoItem.setDetails(request.url().trim());
+        todoItem.setPriority("medium");
+        todoItem.setReminderEnabled(false);
+        todoItem.setDueAt(parseDateTime(request.dueAt()));
+
+        if (request.courseName() != null && !request.courseName().isBlank()) {
+            todoItem.setCourse(resolveManualCourse(request.courseName()));
+        }
+
+        if (request.completed()) {
+            todoItem.setStatus("completed");
+            todoItem.setCompletedAt(LocalDateTime.now());
+        } else {
+            todoItem.setStatus("pending");
+            todoItem.setCompletedAt(null);
+        }
+
         return toResponse(todoItemRepository.save(todoItem));
     }
 

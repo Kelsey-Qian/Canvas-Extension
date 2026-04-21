@@ -2,7 +2,7 @@
  * todoRender.js
  * All DOM creation and live update functions.
  * Depends on: todoParse.js (createDaySection uses groupAssignments shape),
- *             todoApi.js (deleteUserTask, completeUserTask, incompleteUserTask)
+ *             todoApi.js (deleteUserTask, completeUserTask, incompleteUserTask, setCanvasTaskStatus)
  * Must be loaded after: todoApi.js, todoParse.js
  */
 
@@ -70,39 +70,69 @@ function createAssignmentItem(item) {
   checkbox.addEventListener("change", async (e) => {
     const nextChecked = e.target.checked;
 
+    checkbox.disabled = true;
     if (item.isUserTask && item.id) {
-      checkbox.disabled = true;
-
       if (nextChecked && !item.completed) {
         const completedTask = await completeUserTask(item.id);
-        checkbox.disabled = false;
-
         if (!completedTask) {
+          checkbox.disabled = false;
           e.target.checked = false;
           li.classList.remove("checked");
           updateProgressBar();
           return;
         }
-
         item.completed = true;
         item.status = "completed";
       } else if (!nextChecked && item.completed) {
         const pendingTask = await incompleteUserTask(item.id);
-        checkbox.disabled = false;
-
         if (!pendingTask) {
+          checkbox.disabled = false;
           e.target.checked = true;
           li.classList.add("checked");
           updateProgressBar();
           return;
         }
-
         item.completed = false;
         item.status = "pending";
-      } else {
-        checkbox.disabled = false;
       }
+    } else if (!item.isUserTask) {
+      if (!item.url || item.url === "#") {
+        checkbox.disabled = false;
+        item.completed = nextChecked;
+        item.status = nextChecked ? "completed" : "pending";
+        if (e.target.checked) {
+          li.classList.add("checked");
+        } else {
+          li.classList.remove("checked");
+        }
+        updateProgressBar();
+        return;
+      }
+
+      const persistedTask = await setCanvasTaskStatus({
+        title: item.title,
+        course: item.course,
+        due_date: item.dueDate ? item.dueDate.toISOString() : null,
+        url: item.url
+      }, nextChecked);
+
+      if (!persistedTask) {
+        checkbox.disabled = false;
+        e.target.checked = !nextChecked;
+        if (e.target.checked) {
+          li.classList.add("checked");
+        } else {
+          li.classList.remove("checked");
+        }
+        updateProgressBar();
+        return;
+      }
+
+      item.id = persistedTask.id;
+      item.status = persistedTask.status;
+      item.completed = persistedTask.status === "completed";
     }
+    checkbox.disabled = false;
 
     if (e.target.checked) {
       li.classList.add("checked");

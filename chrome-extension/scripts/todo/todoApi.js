@@ -110,6 +110,25 @@ async function incompleteUserTask(taskId) {
 }
 
 /**
+ * Persists completion state for a Canvas assignment task in backend.
+ */
+async function setCanvasTaskStatus(task, completed) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(
+      { type: "setCanvasTaskStatus", task, completed },
+      (response) => {
+        if (chrome.runtime.lastError) {
+          console.error("Failed to persist canvas task status:", chrome.runtime.lastError);
+          resolve(null);
+          return;
+        }
+        resolve(response?.data || null);
+      }
+    );
+  });
+}
+
+/**
  * exporting javascript functions for testing
  */
 if (typeof module !== 'undefined' && module.exports) {

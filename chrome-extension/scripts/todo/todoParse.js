@@ -13,10 +13,13 @@ function parseAssignments(todoItems) {
   return todoItems
     .filter(item => item.type === "assignment" || item.type === "submitting")
     .map(item => ({
+      canvasId: item.assignment?.id || item.id || null,
       title: item.assignment?.name || "Untitled",
       dueDate: item.assignment?.due_at ? new Date(item.assignment.due_at) : null,
       course: extractCourseCode(item.context_name || item.course?.name),
       url: item.assignment?.html_url || "#",
+      status: "pending",
+      completed: false,
       isUserTask: false
     }));
 }
@@ -33,7 +36,8 @@ function parseUserTasks(userTasks) {
     course: task.course || null,
     status: task.status || "pending",
     completed: task.status === "completed",
-    url: "#",
+    sourceType: task.source_type || "custom",
+    url: task.url || "#",
     isUserTask: true
   }));
 }
