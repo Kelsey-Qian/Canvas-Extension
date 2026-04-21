@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -53,6 +54,9 @@ class ReminderServiceTest {
     @Mock
     private CurrentUserService currentUserService;
 
+    @Mock
+    private ReminderCanvasSyncService reminderCanvasSyncService;
+
     private ReminderService reminderService;
 
     @BeforeEach
@@ -62,7 +66,8 @@ class ReminderServiceTest {
                 todoItemRepository,
                 reminderRuleRepository,
                 reminderDeliveryRepository,
-                currentUserService
+                currentUserService,
+                reminderCanvasSyncService
         );
     }
 
@@ -78,14 +83,18 @@ class ReminderServiceTest {
 
         when(todoItemRepository.findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed"))
                 .thenReturn(List.of(todoItem));
+        when(reminderRuleRepository.findByUserIdAndChannel(11L, "in_app_popup"))
+                .thenReturn(Optional.of(rule));
         when(reminderRuleRepository.findByUserIdAndEnabledTrue(11L)).thenReturn(List.of(rule));
-        when(reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(31L, 21L)).thenReturn(Optional.empty());
+        when(reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(31L, 21L))
+                .thenReturn(Optional.empty());
         when(reminderDeliveryRepository.save(any(ReminderDelivery.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         reminderService.scheduleReminderDeliveries();
 
-        ArgumentCaptor<ReminderDelivery> deliveryCaptor = ArgumentCaptor.forClass(ReminderDelivery.class);
+        ArgumentCaptor<ReminderDelivery> deliveryCaptor =
+                ArgumentCaptor.forClass(ReminderDelivery.class);
         verify(reminderDeliveryRepository).save(deliveryCaptor.capture());
 
         ReminderDelivery savedDelivery = deliveryCaptor.getValue();
@@ -108,6 +117,8 @@ class ReminderServiceTest {
 
         when(todoItemRepository.findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed"))
                 .thenReturn(List.of(todoItem));
+        when(reminderRuleRepository.findByUserIdAndChannel(12L, "in_app_popup"))
+                .thenReturn(Optional.of(rule));
         when(reminderRuleRepository.findByUserIdAndEnabledTrue(12L)).thenReturn(List.of(rule));
         when(reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(32L, 22L))
                 .thenReturn(Optional.of(existingDelivery));
@@ -172,13 +183,16 @@ class ReminderServiceTest {
         when(currentUserService.getDefaultUser()).thenReturn(user);
         when(todoItemRepository.findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed"))
                 .thenReturn(List.of());
+        when(reminderRuleRepository.findByUserIdAndChannel(14L, "in_app_popup"))
+                .thenReturn(Optional.of(rule));
         when(reminderDeliveryRepository
                 .findByReminderRuleUserIdAndReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
                         eq(14L), eq("in_app_popup"), any(LocalDateTime.class)))
                 .thenReturn(List.of(firstPopupDelivery, secondPopupDelivery));
 
-        List<ReminderResponse> responses = reminderService.getActivePopupReminders();
+        List<ReminderResponse> responses = reminderService.getActivePopupReminders("shared-token");
 
+        verify(reminderCanvasSyncService).syncTodoAssignments(user, "shared-token");
         verify(todoItemRepository).findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed");
         verify(reminderDeliveryRepository)
                 .findByReminderRuleUserIdAndReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
@@ -229,7 +243,8 @@ class ReminderServiceTest {
 
         ReminderResponse response = reminderService.dismissPopupReminder(46L);
 
-        ArgumentCaptor<ReminderDelivery> deliveryCaptor = ArgumentCaptor.forClass(ReminderDelivery.class);
+        ArgumentCaptor<ReminderDelivery> deliveryCaptor =
+                ArgumentCaptor.forClass(ReminderDelivery.class);
         verify(reminderDeliveryRepository).save(deliveryCaptor.capture());
 
         ReminderDelivery savedDelivery = deliveryCaptor.getValue();
@@ -272,7 +287,10 @@ class ReminderServiceTest {
                 48L, 17L, "in_app_popup"
         )).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class, () -> reminderService.dismissPopupReminder(48L));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> reminderService.dismissPopupReminder(48L)
+        );
         verify(reminderDeliveryRepository, never()).save(any(ReminderDelivery.class));
     }
 
@@ -288,8 +306,42 @@ class ReminderServiceTest {
                 49L, 18L, "in_app_popup"
         )).thenReturn(Optional.empty());
 
-        assertThrows(IllegalArgumentException.class, () -> reminderService.dismissPopupReminder(49L));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> reminderService.dismissPopupReminder(49L)
+        );
         verify(reminderDeliveryRepository, never()).save(any(ReminderDelivery.class));
+    }
+
+    /**
+     * Checks that the service creates a default popup rule when one does not exist yet.
+     */
+    @Test
+    void scheduleReminderDeliveriesCreatesDefaultPopupRuleWhenMissing() {
+        AppUser user = buildUser(19L, "student@example.com");
+        TodoItem todoItem = buildTodo(29L, user, LocalDateTime.of(2026, 4, 20, 12, 0), true);
+        ReminderRule defaultRule = buildRule(39L, user, "in_app_popup", 30);
+
+        when(todoItemRepository.findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed"))
+                .thenReturn(List.of(todoItem));
+        when(reminderRuleRepository.findByUserIdAndChannel(19L, "in_app_popup"))
+                .thenReturn(Optional.empty());
+        when(reminderRuleRepository.save(any(ReminderRule.class)))
+                .thenReturn(defaultRule);
+        when(reminderRuleRepository.findByUserIdAndEnabledTrue(19L))
+                .thenReturn(List.of(defaultRule));
+        when(reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(39L, 29L))
+                .thenReturn(Optional.empty());
+        when(reminderDeliveryRepository.save(any(ReminderDelivery.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        reminderService.scheduleReminderDeliveries();
+
+        ArgumentCaptor<ReminderRule> ruleCaptor = ArgumentCaptor.forClass(ReminderRule.class);
+        verify(reminderRuleRepository).save(ruleCaptor.capture());
+        assertEquals("in_app_popup", ruleCaptor.getValue().getChannel());
+        assertEquals(30, ruleCaptor.getValue().getOffsetMinutes());
+        assertTrue(ruleCaptor.getValue().isEnabled());
     }
 
     private AppUser buildUser(Long id, String email) {
@@ -302,7 +354,12 @@ class ReminderServiceTest {
         return user;
     }
 
-    private TodoItem buildTodo(Long id, AppUser user, LocalDateTime dueAt, boolean reminderEnabled) {
+    private TodoItem buildTodo(
+            Long id,
+            AppUser user,
+            LocalDateTime dueAt,
+            boolean reminderEnabled
+    ) {
         // Helper method for creating a todo with the fields used in reminder tests.
         TodoItem todoItem = new TodoItem();
         ReflectionTestUtils.setField(todoItem, "id", id);

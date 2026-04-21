@@ -35,5 +35,6 @@ def send_chat(request: ChatRequest, db: Session = Depends(get_db)):
         context_type=request.contextType,
         page_url=request.pageUrl,
         title=request.title,
+        page_context=request.pageContext,
     )
     return ChatResponse(**result)

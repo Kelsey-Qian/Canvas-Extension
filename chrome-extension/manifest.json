@@ -26,11 +26,19 @@
         "https://canvas.wisc.edu/*"
       ],
       "js": [
+        "scripts/preferences/preferencesApi.js",
+        "scripts/todo/todoStyles.js",
+        "scripts/todo/todoApi.js",
+        "scripts/todo/todoParse.js",
+        "scripts/todo/todoRender.js",
+        "scripts/todo/todoModal.js",
         "scripts/todo/todoPanel.js",
         "scripts/reminder/reminderBanner.js",
         "scripts/react.production.min.js",
         "scripts/content.js",
-        "scripts/chat-launcher.js"
+        "scripts/page-reader.js",
+        "scripts/chat-launcher.js",
+        "scripts/calendar/calendar.js"
       ],
       "css": [
         "styles/chat-launcher.css",

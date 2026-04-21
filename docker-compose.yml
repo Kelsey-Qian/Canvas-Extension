@@ -44,7 +44,7 @@ services:
     volumes:
       - ./init-db:/schema:ro
       - ./scripts:/scripts:ro
-    command: ["sh", "/scripts/bootstrap-db.sh"]
+    command: ["sh", "-c", "tr -d '\\015' < /scripts/bootstrap-db.sh | sh"]
     depends_on:
       db:
         condition: service_healthy

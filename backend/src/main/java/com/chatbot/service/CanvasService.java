@@ -1,5 +1,6 @@
 package com.chatbot.service;
 
+import com.chatbot.model.CanvasAssignment;
 import com.chatbot.model.CanvasCourse;
 import com.chatbot.model.CanvasModule;
 import com.chatbot.model.CanvasModuleItem;
@@ -37,10 +38,6 @@ public class CanvasService {
     }
 
     public List<CanvasCourse> getActiveCourses() {
-        // DELETE ONCE TOKEN IS SETUP -  hardcoded for sprint 1 deliverable since we don't have our token
-        System.out.println("DEBUG: Canvas API Token = " + (token != null ? token.substring(0, Math.min(10, token.length())) + "..." : "null"));
-        System.out.println("DEBUG: Canvas API Base URL = " + baseUrl);
-
         if ("ASKTAFORTOKEN".equals(token)) {
             System.out.println("Using mock Canvas data because the real token is missing.");
             return List.of(
@@ -245,6 +242,65 @@ public class CanvasService {
         } catch (Exception e) {
             System.out.println("Failed to fetch page from Canvas: " + e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * Fetches all assignments for a specific course from Canvas API.
+     * @param courseId The Canvas course ID
+     * @return List of CanvasAssignment objects
+     */
+    public List<CanvasAssignment> getAssignments(Long courseId) {
+        // Mock data for development
+        if ("ASKTAFORTOKEN".equals(token)) {
+            System.out.println("Using mock assignment data because the real token is missing.");
+            return List.of(
+                new CanvasAssignment(
+                    1L,
+                    "Assignment 1: Introduction",
+                    "Complete the introductory assignment",
+                    "2024-12-31T23:59:59Z",
+                    new java.math.BigDecimal("100.00"),
+                    "https://canvas.wisc.edu/courses/1001/assignments/1",
+                    new String[]{"online_text_entry"},
+                    false,
+                    null,
+                    null
+                ),
+                new CanvasAssignment(
+                    2L,
+                    "Assignment 2: Project Proposal",
+                    "Submit your project proposal",
+                    "2025-01-15T23:59:59Z",
+                    new java.math.BigDecimal("50.00"),
+                    "https://canvas.wisc.edu/courses/1001/assignments/2",
+                    new String[]{"online_upload"},
+                    false,
+                    null,
+                    null
+                )
+            );
+        }
+
+        String url = baseUrl + "/courses/" + courseId + "/assignments?include[]=rubric&include[]=rubric_settings";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        HttpEntity<String> entity = new HttpEntity<>(headers);
+
+        try {
+            ResponseEntity<List<CanvasAssignment>> response = restTemplate.exchange(
+                url,
+                HttpMethod.GET,
+                entity,
+                new ParameterizedTypeReference<List<CanvasAssignment>>() {}
+            );
+
+            return response.getBody() != null ? response.getBody() : List.of();
+        } catch (Exception e) {
+            System.out.println("Failed to fetch assignments from Canvas: " + e.getMessage());
+            e.printStackTrace();
+            return List.of();
         }
     }
 }
