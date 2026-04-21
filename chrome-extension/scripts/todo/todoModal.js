@@ -7,7 +7,7 @@
  * Depends on: todoApi.js, todoParse.js, todoRender.js
  */
 
-/* global fetchUserCourses, extractCourseCode, saveUserTask, renderNewTaskInSidebar, parseUserTasks */
+/* global saveUserTask, renderNewTaskInSidebar, parseUserTasks */
 
 /**
  * Builds the inline form panel and inserts it as the second child of the
@@ -60,39 +60,14 @@ function createTaskModal() {
     placeholder: "Add any notes or details..."
   }));
 
-  // Course dropdown
-  const courseField = document.createElement("div");
-  courseField.classList.add("canvas-exten-modal-field");
-
-  const courseLabel = document.createElement("label");
-  courseLabel.setAttribute("for", "canvas-exten-task-course");
-  courseLabel.classList.add("canvas-exten-modal-label");
-  courseLabel.innerHTML = 'Course <span class="canvas-exten-modal-optional">(optional)</span>';
-
-  const courseSelect = document.createElement("select");
-  courseSelect.id = "canvas-exten-task-course";
-  courseSelect.classList.add("canvas-exten-modal-select");
-
-  const defaultOpt = document.createElement("option");
-  defaultOpt.value = "";
-  defaultOpt.textContent = "No course";
-  courseSelect.appendChild(defaultOpt);
-
-  // Populate async — courses come from background.js fetchCourses handler
-  fetchUserCourses().then(courses => {
-    courses.forEach(course => {
-      const opt = document.createElement("option");
-      opt.value = extractCourseCode(course.name);
-      opt.textContent = course.name;
-      courseSelect.appendChild(opt);
-    });
-  }).catch(() => {
-    // Silently fail — dropdown still works, just without course options
-    console.warn("Canvas Todo: course list unavailable");
-  });
-
-  courseField.append(courseLabel, courseSelect);
-  body.appendChild(courseField);
+  body.appendChild(buildField({
+    id: "canvas-exten-task-course",
+    label: "Course",
+    optional: true,
+    type: "input",
+    inputType: "text",
+    placeholder: "e.g. CS 506"
+  }));
 
   // Date + time row
   const dateRow = document.createElement("div");
@@ -218,7 +193,7 @@ function closeTaskModal() {
 async function handleTaskSubmit() {
   const titleInput   = document.getElementById("canvas-exten-task-title");
   const descInput    = document.getElementById("canvas-exten-task-desc");
-  const courseSelect = document.getElementById("canvas-exten-task-course");
+  const courseInput  = document.getElementById("canvas-exten-task-course");
   const dateInput    = document.getElementById("canvas-exten-task-date");
   const timeInput    = document.getElementById("canvas-exten-task-time");
   const errorMsg     = document.getElementById("canvas-exten-task-error");
@@ -240,7 +215,7 @@ async function handleTaskSubmit() {
   const taskData = {
     title:       titleInput.value.trim(),
     description: descInput.value.trim() || null,
-    course:      courseSelect.value || null,
+    course:      courseInput.value.trim() || null,
     due_date:    dueDate ? dueDate.toISOString() : null
   };
 
