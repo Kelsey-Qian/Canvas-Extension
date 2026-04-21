@@ -17,7 +17,7 @@
   /**
    * Initialize the chat launcher UI
    */
-  function init() {
+  async function init() {
     // Only inject on Canvas pages
     if (!window.location.hostname.includes('instructure.com') &&
         !window.location.hostname.includes('canvas')) {
@@ -28,6 +28,15 @@
     createLauncher();
     createChatContainer();
     attachEventListeners();
+
+    // Restore persisted chat-expanded state from the backend preference API so
+    // the chat window remembers whether it was open across page reloads.
+    if (window.canvasExtPreferences) {
+      const prefs = await window.canvasExtPreferences.getPreferences();
+      if (prefs.chatExpanded) {
+        expandChat({ persist: false });
+      }
+    }
 
     console.log('[Canvas AI] Chat launcher initialized');
   }
@@ -99,9 +108,12 @@
   }
 
   /**
-   * Expand the chat window
+   * Expand the chat window.
+   *
+   * @param {{persist?: boolean}} [options] - persist=false when restoring from
+   *   saved preferences so we do not PATCH a value we just GET'd.
    */
-  function expandChat() {
+  function expandChat(options) {
     if (isExpanded) return;
 
     isExpanded = true;
@@ -109,19 +121,29 @@
     chatContainer.classList.remove('chat-collapsed');
     chatContainer.classList.add('chat-expanded');
 
+    if (options?.persist !== false && window.canvasExtPreferences) {
+      window.canvasExtPreferences.updatePreferences({ chatExpanded: true });
+    }
+
     console.log('[Canvas AI] Chat expanded');
   }
 
   /**
-   * Collapse the chat window back to launcher
+   * Collapse the chat window back to launcher.
+   *
+   * @param {{persist?: boolean}} [options]
    */
-  function collapseChat() {
+  function collapseChat(options) {
     if (!isExpanded) return;
 
     isExpanded = false;
     chatContainer.classList.remove('chat-expanded');
     chatContainer.classList.add('chat-collapsed');
     launcher.classList.remove('launcher-hidden');
+
+    if (options?.persist !== false && window.canvasExtPreferences) {
+      window.canvasExtPreferences.updatePreferences({ chatExpanded: false });
+    }
 
     console.log('[Canvas AI] Chat collapsed');
   }

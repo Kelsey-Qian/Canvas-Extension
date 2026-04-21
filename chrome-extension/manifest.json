@@ -26,6 +26,7 @@
         "https://canvas.wisc.edu/*"
       ],
       "js": [
+        "scripts/preferences/preferencesApi.js",
         "scripts/todo/todoStyles.js",
         "scripts/todo/todoApi.js",
         "scripts/todo/todoParse.js",

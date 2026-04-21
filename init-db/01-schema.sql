@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS assignment (
     points_possible DECIMAL(10, 2),
     submission_status VARCHAR(50),
     html_url VARCHAR(512),
+    rubric_json JSON,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_assignment_course
