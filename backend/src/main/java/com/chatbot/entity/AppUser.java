@@ -1,6 +1,8 @@
 package com.chatbot.entity;
 
+import com.chatbot.converter.EncryptedStringConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -29,7 +31,8 @@ public class AppUser extends BaseTimeEntity {
     @Column(nullable = false, unique = true)
     private String email;
 
-    @Column(name = "api_token")
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(name = "api_token", length = 1000)
     private String apiToken;
 
     @Column(name = "last_login")
