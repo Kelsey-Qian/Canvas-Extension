@@ -22,7 +22,7 @@ const doCalendarCleanup = () => {
 
     // now we are removing the remaining text
     document.querySelectorAll('button, a, span').forEach(el => {
-        const txt = el.innerText.toLowerCase().trim();
+        const txt = el.textContent.toLowerCase().trim();
         
         // removing the text remaining from the calendar buttons
         if (['month', 'week', 'agenda'].includes(txt)) {
@@ -36,17 +36,22 @@ const doCalendarCleanup = () => {
     });
 };
 
-// using a debounce to remove items upon page load (works for now, might change)
-let debounceTimer;
-const observer = new MutationObserver(() => {
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(doCalendarCleanup, 100);
-});
+// runnin gour calendar cleanup on load and on any DOM changes with a debounce to prevent excessive calls
+if (typeof document !== 'undefined') {
+    let debounceTimer;
+    const observer = new MutationObserver(() => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(doCalendarCleanup, 100);
+    });
 
-observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true });
+    doCalendarCleanup();
+}
 
-// executes calendar cleanup
-doCalendarCleanup();
+// export for jest testing
+if (typeof module !== 'undefined') {
+    module.exports = { doCalendarCleanup };
+}
 
 
 // TODO - add custom item support on calendar, tweak cleanup functionality
