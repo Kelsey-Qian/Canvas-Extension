@@ -2,7 +2,7 @@
  * todoRender.js
  * All DOM creation and live update functions.
  * Depends on: todoParse.js (createDaySection uses groupAssignments shape),
- *             todoApi.js (deleteUserTask)
+ *             todoApi.js (deleteUserTask, completeUserTask, incompleteUserTask)
  * Must be loaded after: todoApi.js, todoParse.js
  */
 
@@ -62,7 +62,48 @@ function createAssignmentItem(item) {
   checkbox.type = "checkbox";
   checkbox.classList.add("canvas-exten-todo-checkbox");
 
-  checkbox.addEventListener("change", (e) => {
+  if (item.completed) {
+    checkbox.checked = true;
+    li.classList.add("checked");
+  }
+
+  checkbox.addEventListener("change", async (e) => {
+    const nextChecked = e.target.checked;
+
+    if (item.isUserTask && item.id) {
+      checkbox.disabled = true;
+
+      if (nextChecked && !item.completed) {
+        const completedTask = await completeUserTask(item.id);
+        checkbox.disabled = false;
+
+        if (!completedTask) {
+          e.target.checked = false;
+          li.classList.remove("checked");
+          updateProgressBar();
+          return;
+        }
+
+        item.completed = true;
+        item.status = "completed";
+      } else if (!nextChecked && item.completed) {
+        const pendingTask = await incompleteUserTask(item.id);
+        checkbox.disabled = false;
+
+        if (!pendingTask) {
+          e.target.checked = true;
+          li.classList.add("checked");
+          updateProgressBar();
+          return;
+        }
+
+        item.completed = false;
+        item.status = "pending";
+      } else {
+        checkbox.disabled = false;
+      }
+    }
+
     if (e.target.checked) {
       li.classList.add("checked");
     } else {

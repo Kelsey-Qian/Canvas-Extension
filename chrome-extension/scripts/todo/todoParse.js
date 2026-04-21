@@ -31,6 +31,8 @@ function parseUserTasks(userTasks) {
     description: task.description || null,
     dueDate: task.due_date ? new Date(task.due_date) : null,
     course: task.course || null,
+    status: task.status || "pending",
+    completed: task.status === "completed",
     url: "#",
     isUserTask: true
   }));

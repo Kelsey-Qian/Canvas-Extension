@@ -1,28 +1,158 @@
 // background.js
 
+const TODO_API_BASE_URL = "http://localhost:8080";
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.type === "fetchUserTasks") {
+    fetch(`${TODO_API_BASE_URL}/api/todos`)
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to fetch todos: ${response.status}`);
+        }
+
+        const data = await response.json();
+        const mappedTasks = Array.isArray(data)
+          ? data.map((task) => ({
+              id: task.id,
+              title: task.title,
+              description: task.details || null,
+              course: task.courseName || null,
+              due_date: task.dueAt || null,
+              status: task.status || "pending"
+            }))
+          : [];
+
+        sendResponse({ data: mappedTasks });
+      })
+      .catch((error) => {
+        console.error("Error fetching user tasks:", error);
+        sendResponse({ data: [] });
+      });
+
+    return true;
+  }
+
+  if (message.type === "createUserTask") {
+    const task = message.task || {};
+    const payload = {
+      title: task.title,
+      details: task.description || null,
+      courseName: task.course || null,
+      priority: "medium",
+      dueAt: task.due_date || null,
+      reminderEnabled: true
+    };
+
+    fetch(`${TODO_API_BASE_URL}/api/todos`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to create todo: ${response.status}`);
+        }
+
+        const taskResponse = await response.json();
+        sendResponse({
+          data: {
+            id: taskResponse.id,
+            title: taskResponse.title,
+            description: taskResponse.details || null,
+            course: taskResponse.courseName || null,
+            due_date: taskResponse.dueAt || null,
+            status: taskResponse.status || "pending"
+          }
+        });
+      })
+      .catch((error) => {
+        console.error("Error creating user task:", error);
+        sendResponse({ data: null });
+      });
+
+    return true;
+  }
+
+  if (message.type === "deleteUserTask") {
+    fetch(`${TODO_API_BASE_URL}/api/todos/${message.taskId}`, {
+      method: "DELETE"
+    })
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to delete todo: ${response.status}`);
+        }
+        sendResponse({ success: true });
+      })
+      .catch((error) => {
+        console.error("Error deleting user task:", error);
+        sendResponse({ success: false });
+      });
+
+    return true;
+  }
+
+  if (message.type === "completeUserTask") {
+    fetch(`${TODO_API_BASE_URL}/api/todos/${message.taskId}/complete`, {
+      method: "PATCH"
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to complete todo: ${response.status}`);
+        }
+
+        const taskResponse = await response.json();
+        sendResponse({
+          data: {
+            id: taskResponse.id,
+            title: taskResponse.title,
+            description: taskResponse.details || null,
+            course: taskResponse.courseName || null,
+            due_date: taskResponse.dueAt || null,
+            status: taskResponse.status || "completed"
+          }
+        });
+      })
+      .catch((error) => {
+        console.error("Error completing user task:", error);
+        sendResponse({ data: null });
+      });
+
+    return true;
+  }
+
+  if (message.type === "incompleteUserTask") {
+    fetch(`${TODO_API_BASE_URL}/api/todos/${message.taskId}/incomplete`, {
+      method: "PATCH"
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to mark todo incomplete: ${response.status}`);
+        }
+
+        const taskResponse = await response.json();
+        sendResponse({
+          data: {
+            id: taskResponse.id,
+            title: taskResponse.title,
+            description: taskResponse.details || null,
+            course: taskResponse.courseName || null,
+            due_date: taskResponse.dueAt || null,
+            status: taskResponse.status || "pending"
+          }
+        });
+      })
+      .catch((error) => {
+        console.error("Error marking user task incomplete:", error);
+        sendResponse({ data: null });
+      });
+
+    return true;
+  }
+
   if (message.type === "getCanvasToken") {
     chrome.storage.sync.get(["canvasToken"], (result) => {
       sendResponse({ canvasToken: result.canvasToken || null });
     });
-
-    if (message.type === "fetchCourses") {
-      const token = message.token;
-      chrome.storage.sync.get(["canvasToken"], (result) => {
-        const token = result.canvasToken;
-        if (!token) { sendResponse({ data: [] }); return; }
-
-        fetch("https://canvas.wisc.edu/api/v1/courses?per_page=100&enrollment_state=active", {
-          headers: {
-            "Authorization": `Bearer ${token}`,
-            "Content-Type": "application/json"
-          }
-        })
-          .then(r => r.json())
-          .then(data => sendResponse({ data: Array.isArray(data) ? data : [] }))
-          .catch(() => sendResponse({ data: [] }));
-      });
-    }
     return true; // Keeps the message channel open for async response
   }
 

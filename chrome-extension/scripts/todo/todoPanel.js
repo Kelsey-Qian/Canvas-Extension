@@ -11,7 +11,7 @@
  *   6. todoPanel.js   ← this file
  */
 
-/* global injectModalStyles, getCanvasToken, fetchTodoAssignments, fetchUserTasks, parseAssignments, parseUserTasks, groupAssignments, openTaskModal, createDaySection, createAssignmentItem */
+/* global injectModalStyles, getCanvasToken, fetchTodoAssignments, fetchUserTasks, parseAssignments, parseUserTasks, groupAssignments, openTaskModal, createDaySection, createAssignmentItem, updateProgressBar */
 
 if (window.top === window.self) {
   window.addEventListener("load", () => {
@@ -96,6 +96,7 @@ function injectCustomSidebar(assignments = []) {
 
   customWidget.appendChild(content);
   rightSide.prepend(customWidget);
+  updateProgressBar();
   canvasTodoInjected = true;
 }
 

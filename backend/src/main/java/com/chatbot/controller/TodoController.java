@@ -4,13 +4,16 @@ import com.chatbot.dto.TodoRequest;
 import com.chatbot.dto.TodoResponse;
 import com.chatbot.service.TodoService;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.HttpStatus;
 
 import java.util.List;
 
@@ -58,5 +61,27 @@ public class TodoController {
     @PatchMapping("/{todoId}/complete")
     public TodoResponse markComplete(@PathVariable Long todoId) {
         return todoService.markComplete(todoId);
+    }
+
+    /**
+     * Marks an existing todo as incomplete (pending).
+     *
+     * @param todoId identifier of the todo to update
+     * @return updated todo response
+     */
+    @PatchMapping("/{todoId}/incomplete")
+    public TodoResponse markIncomplete(@PathVariable Long todoId) {
+        return todoService.markIncomplete(todoId);
+    }
+
+    /**
+     * Deletes a todo item.
+     *
+     * @param todoId identifier of the todo to delete
+     */
+    @DeleteMapping("/{todoId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteTodo(@PathVariable Long todoId) {
+        todoService.deleteTodo(todoId);
     }
 }

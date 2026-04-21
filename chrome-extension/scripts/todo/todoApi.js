@@ -32,27 +32,6 @@ async function fetchTodoAssignments(token) {
 }
 
 /**
- * Generates user assignment list to be used in to-do list drop down.
- * 
- * Results are cached so the dropdown list is only fetched once.
- */
-async function fetchUserCourses() {
-  if (window._cachedCourses) return window._cachedCourses;
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type: "fetchCourses" }, (response) => {
-      if (chrome.runtime.lastError) {
-        console.error("Failed to fetch courses:", chrome.runtime.lastError);
-        resolve([]);
-        return;
-      }
-      window._cachedCourses = response.data || [];
-      resolve(window._cachedCourses);
-    });
-  });
-}
-
-
-/**
  * Fetches user-created tasks from the backend MySQL database.
  */
 async function fetchUserTasks() {
@@ -93,7 +72,39 @@ async function deleteUserTask(taskId) {
         resolve(false);
         return;
       }
-      resolve(true);
+      resolve(Boolean(response?.success));
+    });
+  });
+}
+
+/**
+ * Marks a user-created task as completed in the backend.
+ */
+async function completeUserTask(taskId) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: "completeUserTask", taskId }, (response) => {
+      if (chrome.runtime.lastError) {
+        console.error("Failed to complete task:", chrome.runtime.lastError);
+        resolve(null);
+        return;
+      }
+      resolve(response?.data || null);
+    });
+  });
+}
+
+/**
+ * Marks a user-created task as incomplete in the backend.
+ */
+async function incompleteUserTask(taskId) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: "incompleteUserTask", taskId }, (response) => {
+      if (chrome.runtime.lastError) {
+        console.error("Failed to mark task incomplete:", chrome.runtime.lastError);
+        resolve(null);
+        return;
+      }
+      resolve(response?.data || null);
     });
   });
 }
