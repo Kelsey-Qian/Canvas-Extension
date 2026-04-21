@@ -64,7 +64,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/${MYSQL_DATABASE:-chatbot_db}
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-chatbot_user}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-chatbot_pass}
-      ENCRYPTION_SECRET_KEY: ${ENCRYPTION_SECRET_KEY:-dev-encryption-secret-key-change-me}
+      ENCRYPTION_SECRET_KEY: "${ENCRYPTION_SECRET_KEY:?Set ENCRYPTION_SECRET_KEY in the project root .env before starting docker compose}"
       LLM_SERVICE_URL: http://llm-service:8001
       CANVAS_API_BASE_URL: ${CANVAS_API_BASE_URL:-https://canvas.wisc.edu/api/v1}
       CANVAS_API_TOKEN: ${CANVAS_API_TOKEN:-ASKTAFORTOKEN}

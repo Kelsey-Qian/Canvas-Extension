@@ -5,10 +5,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.util.HtmlUtils;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,7 +24,55 @@ public class CourseContactInfoExtractor {
     );
 
     private static final Pattern NAME_AFTER_LABEL_PATTERN = Pattern.compile(
-            "(?i)(professor|instructor|lecturer|teaching assistant|ta)\\s*[:\\-]?\\s*([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){0,3})"
+            "(?i)(?:^|\\b)(professor|instructor|lecturer|faculty|teaching assistant|course assistant|ta)\\s*(?:[:\\-]|is)\\s*([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){0,3})"
+    );
+
+    private static final List<String> INVALID_NAME_FRAGMENTS = Arrays.asList(
+            "scrum master",
+            "product owner",
+            "attendance records",
+            "final demos",
+            "weekly report",
+            "blue books",
+            "team meeting",
+            "reports",
+            "deliverables",
+            "topics"
+    );
+
+    private static final List<String> EMAIL_CONTACT_PHRASES = Arrays.asList(
+            "email the instructor",
+            "email the teaching team",
+            "email me",
+            "email us",
+            "contact us by email",
+            "contact the instructor by email",
+            "questions by email"
+    );
+
+    private static final List<String> PIAZZA_CONTACT_PHRASES = Arrays.asList(
+            "post questions on piazza",
+            "ask questions on piazza",
+            "general questions on piazza",
+            "contact us on piazza"
+    );
+
+    private static final List<String> ED_CONTACT_PHRASES = Arrays.asList(
+            "post questions on ed",
+            "ask questions on ed",
+            "general questions on ed",
+            "ed discussion"
+    );
+
+    private static final List<String> OFFICE_HOURS_CONTACT_PHRASES = Arrays.asList(
+            "come to office hours",
+            "attend office hours",
+            "visit office hours",
+            "use office hours",
+            "bring questions to office hours",
+            "ask during office hours",
+            "questions should be asked during office hours",
+            "contact us during office hours"
     );
 
     /**
@@ -34,7 +81,7 @@ public class CourseContactInfoExtractor {
      */
     public CourseContactExtractionResult extract(List<CourseDocument> documents) {
         if (documents == null || documents.isEmpty()) {
-            return new CourseContactExtractionResult(null, null, null, null, null, null);
+            return new CourseContactExtractionResult(List.of(), List.of(), null, null);
         }
 
         List<String> lines = new ArrayList<>();
@@ -57,21 +104,19 @@ public class CourseContactInfoExtractor {
 
         String combinedText = combinedTextBuilder.toString();
         if (combinedText.isBlank()) {
-            return new CourseContactExtractionResult(null, null, null, null, null, null);
+            return new CourseContactExtractionResult(List.of(), List.of(), null, null);
         }
 
         String instructorEmail = null;
         String taEmail = null;
         String instructorName = null;
         String taName = null;
-        Set<String> fallbackEmails = new LinkedHashSet<>();
 
         for (String line : lines) {
+            String loweredLine = line.toLowerCase(Locale.ROOT);
             Matcher emailMatcher = EMAIL_PATTERN.matcher(line);
             while (emailMatcher.find()) {
                 String email = emailMatcher.group();
-                String loweredLine = line.toLowerCase(Locale.ROOT);
-                fallbackEmails.add(email);
 
                 if (taEmail == null && looksLikeTaContext(loweredLine)) {
                     taEmail = email;
@@ -86,34 +131,21 @@ public class CourseContactInfoExtractor {
                 }
             }
 
-            if (instructorName == null && looksLikeInstructorContext(line.toLowerCase(Locale.ROOT))) {
+            if (instructorName == null && looksLikeInstructorContext(loweredLine)) {
                 instructorName = extractName(line);
             }
-            if (taName == null && looksLikeTaContext(line.toLowerCase(Locale.ROOT))) {
+            if (taName == null && looksLikeTaContext(loweredLine)) {
                 taName = extractName(line);
             }
         }
 
-        if (instructorEmail == null && !fallbackEmails.isEmpty()) {
-            instructorEmail = fallbackEmails.iterator().next();
-        }
-        if (taEmail == null && fallbackEmails.size() > 1) {
-            taEmail = fallbackEmails.stream()
-                    .skip(1)
-                    .findFirst()
-                    .orElse(null);
-        }
-
-        String preferredContactMethod = detectPreferredContactMethod(combinedText);
-        String preferredContactNotes = extractPreferredContactNotes(lines);
+        PreferredContactPolicy preferredContactPolicy = detectPreferredContactPolicy(lines);
 
         return new CourseContactExtractionResult(
-                normalize(instructorName),
-                normalize(instructorEmail),
-                normalize(taName),
-                normalize(taEmail),
-                normalize(preferredContactMethod),
-                normalize(preferredContactNotes)
+                buildContactList(normalize(instructorName), normalize(instructorEmail)),
+                buildContactList(normalize(taName), normalize(taEmail)),
+                normalize(preferredContactPolicy.method()),
+                normalize(preferredContactPolicy.note())
         );
     }
 
@@ -144,6 +176,19 @@ public class CourseContactInfoExtractor {
     }
 
     private boolean looksLikeTaContext(String text) {
+        if (containsAny(
+                text,
+                "team meeting",
+                "meetings w/ ta",
+                "meeting w/ ta",
+                "with ta",
+                "w/ ta",
+                "final demos",
+                "deliverables"
+        )) {
+            return false;
+        }
+
         return text.contains("teaching assistant")
                 || text.contains(" ta ")
                 || text.contains("ta:")
@@ -155,50 +200,43 @@ public class CourseContactInfoExtractor {
     private String extractName(String text) {
         Matcher matcher = NAME_AFTER_LABEL_PATTERN.matcher(text);
         if (matcher.find()) {
-            return matcher.group(2).trim();
+            String candidate = matcher.group(2).trim();
+            return isLikelyPersonName(candidate) ? candidate : null;
         }
         return null;
     }
 
-    private String detectPreferredContactMethod(String combinedText) {
-        String lowerText = combinedText.toLowerCase(Locale.ROOT);
-
-        if (containsAny(lowerText, "piazza")) {
-            return "piazza";
-        }
-        if (containsAny(lowerText, "ed discussion", "edstem", "ed stem", "ed forum")) {
-            return "ed_discussion";
-        }
-        if (containsAny(lowerText, "email", "e-mail", "outlook")) {
-            return "email";
-        }
-        if (containsAny(lowerText, "office hour", "office hours")) {
-            return "office_hours";
-        }
-
-        return null;
-    }
-
-    private String extractPreferredContactNotes(List<String> lines) {
+    private PreferredContactPolicy detectPreferredContactPolicy(List<String> lines) {
         for (String line : lines) {
             String lowerLine = line.toLowerCase(Locale.ROOT);
-            if (containsAny(
+            if (containsAny(lowerLine, PIAZZA_CONTACT_PHRASES.toArray(String[]::new))
+                    || containsAny(lowerLine, "use piazza", "via piazza")) {
+                return new PreferredContactPolicy("piazza", line);
+            }
+
+            if (containsAny(lowerLine, ED_CONTACT_PHRASES.toArray(String[]::new))
+                    || containsAny(lowerLine, "edstem", "ed stem", "ed forum", "use ed")) {
+                return new PreferredContactPolicy("ed_discussion", line);
+            }
+
+            if (containsAny(lowerLine, EMAIL_CONTACT_PHRASES.toArray(String[]::new))
+                    || containsAny(
                     lowerLine,
-                    "piazza",
-                    "ed discussion",
-                    "edstem",
-                    "ed stem",
-                    "contact",
-                    "email",
-                    "e-mail",
-                    "office hour",
-                    "office hours"
+                    "please email",
+                    "email your instructor",
+                    "email the professor",
+                    "email the teaching staff",
+                    "send email to"
             )) {
-                return line;
+                return new PreferredContactPolicy("email", line);
+            }
+
+            if (containsAny(lowerLine, OFFICE_HOURS_CONTACT_PHRASES.toArray(String[]::new))) {
+                return new PreferredContactPolicy("office_hours", line);
             }
         }
 
-        return null;
+        return new PreferredContactPolicy(null, null);
     }
 
     private boolean containsAny(String text, String... terms) {
@@ -220,5 +258,25 @@ public class CourseContactInfoExtractor {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private boolean isLikelyPersonName(String candidate) {
+        String loweredCandidate = candidate.toLowerCase(Locale.ROOT);
+        for (String invalidFragment : INVALID_NAME_FRAGMENTS) {
+            if (loweredCandidate.contains(invalidFragment)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private List<CourseContactPerson> buildContactList(String name, String email) {
+        if (name == null && email == null) {
+            return List.of();
+        }
+        return List.of(new CourseContactPerson(name, email));
+    }
+
+    private record PreferredContactPolicy(String method, String note) {
     }
 }

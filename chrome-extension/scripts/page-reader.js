@@ -6,6 +6,9 @@
 (function() {
   'use strict';
 
+  const PAGE_CONTENT_CACHE_TTL_MS = 15_000;
+  let cachedPageExtraction = null;
+
   /**
    * Extract readable text content from the current page
    * Focuses on main content areas and removes navigation/UI elements
@@ -15,23 +18,23 @@
       // Remove script, style, nav, footer elements from extraction
       const elementsToRemove = ['script', 'style', 'nav', 'footer', 'header', '.navigation', '#menu'];
 
-      // Clone the body to avoid modifying the actual page
-      const bodyClone = document.body.cloneNode(true);
+      // Prefer Canvas's main content container so we do not clone the full page
+      // tree on every request.
+      const sourceContent =
+        document.querySelector('#content') ||
+        document.querySelector('main') ||
+        document.querySelector('[role="main"]') ||
+        document.body;
+
+      const contentClone = sourceContent.cloneNode(true);
 
       // Remove unwanted elements
       elementsToRemove.forEach(selector => {
-        bodyClone.querySelectorAll(selector).forEach(el => el.remove());
+        contentClone.querySelectorAll(selector).forEach(el => el.remove());
       });
 
-      // Try to find main content area (Canvas specific)
-      const mainContent =
-        bodyClone.querySelector('#content') ||
-        bodyClone.querySelector('main') ||
-        bodyClone.querySelector('[role="main"]') ||
-        bodyClone;
-
       // Extract text content
-      let text = mainContent.innerText || mainContent.textContent || '';
+      let text = contentClone.textContent || '';
 
       // Clean up excessive whitespace
       text = text
@@ -63,6 +66,37 @@
     };
   }
 
+  function getPageCacheKey() {
+    return `${window.location.href}::${document.title}`;
+  }
+
+  function getPageContentSnapshot() {
+    const cacheKey = getPageCacheKey();
+    const cacheIsFresh =
+      cachedPageExtraction &&
+      cachedPageExtraction.cacheKey === cacheKey &&
+      Date.now() - cachedPageExtraction.createdAt < PAGE_CONTENT_CACHE_TTL_MS;
+
+    if (cacheIsFresh) {
+      return {
+        content: cachedPageExtraction.content,
+        metadata: getPageMetadata(),
+      };
+    }
+
+    const content = extractPageContent();
+    cachedPageExtraction = {
+      cacheKey,
+      content,
+      createdAt: Date.now(),
+    };
+
+    return {
+      content,
+      metadata: getPageMetadata(),
+    };
+  }
+
   /**
    * Listen for messages from chat iframe requesting page content
    */
@@ -71,17 +105,20 @@
     if (event.data && event.data.type === 'REQUEST_PAGE_CONTENT') {
       console.log('[Page Reader] Received request for page content');
 
-      const pageContent = extractPageContent();
-      const metadata = getPageMetadata();
+      // Defer extraction to the next task so the iframe can paint loading UI
+      // before the DOM read runs.
+      window.setTimeout(() => {
+        const snapshot = getPageContentSnapshot();
 
-      // Send page content back to iframe
-      event.source.postMessage({
-        type: 'PAGE_CONTENT_RESPONSE',
-        content: pageContent,
-        metadata: metadata,
-      }, event.origin);
+        // Send page content back to iframe
+        event.source.postMessage({
+          type: 'PAGE_CONTENT_RESPONSE',
+          content: snapshot.content,
+          metadata: snapshot.metadata,
+        }, event.origin);
 
-      console.log('[Page Reader] Sent page content to iframe');
+        console.log('[Page Reader] Sent page content to iframe');
+      }, 0);
     }
   });
 

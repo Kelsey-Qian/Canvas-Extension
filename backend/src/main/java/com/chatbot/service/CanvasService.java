@@ -5,7 +5,9 @@ import com.chatbot.model.CanvasCourse;
 import com.chatbot.model.CanvasModule;
 import com.chatbot.model.CanvasModuleItem;
 import com.chatbot.model.CanvasPage;
+import com.chatbot.model.CanvasPageSummary;
 import com.chatbot.model.CanvasSyllabus;
+import com.chatbot.model.CanvasTeacher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.core.ParameterizedTypeReference;
@@ -242,6 +244,117 @@ public class CanvasService {
         } catch (Exception e) {
             System.out.println("Failed to fetch page from Canvas: " + e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * Fetches the list of published course pages from Canvas so the sync layer
+     * can proactively discover contact-oriented pages such as Contacts or Staff
+     * even when they are not linked from the course home page.
+     *
+     * @param courseId The Canvas course ID
+     * @return List of course page summaries
+     */
+    public List<CanvasPageSummary> getCoursePages(Long courseId) {
+        if ("ASKTAFORTOKEN".equals(token)) {
+            System.out.println("Using mock page index data because the real token is missing.");
+            return List.of(
+                    new CanvasPageSummary(1L, "course-syllabus", "Course Syllabus", true, null),
+                    new CanvasPageSummary(2L, "contacts", "Contacts", true, null)
+            );
+        }
+
+        String url = baseUrl + "/courses/" + courseId + "/pages?published=true&per_page=100";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        HttpEntity<String> entity = new HttpEntity<>(headers);
+
+        try {
+            ResponseEntity<List<CanvasPageSummary>> response = restTemplate.exchange(
+                    url,
+                    HttpMethod.GET,
+                    entity,
+                    new ParameterizedTypeReference<List<CanvasPageSummary>>() {}
+            );
+
+            return response.getBody() != null ? response.getBody() : List.of();
+        } catch (Exception e) {
+            System.out.println("Failed to fetch course pages from Canvas: " + e.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * Fetches the course front page from Canvas.
+     * @param courseId The Canvas course ID
+     * @return CanvasPage for the home/front page, or null if unavailable
+     */
+    public CanvasPage getCourseFrontPage(Long courseId) {
+        if ("ASKTAFORTOKEN".equals(token)) {
+            System.out.println("Using mock front page data because the real token is missing.");
+            return new CanvasPage(
+                    1L,
+                    "front-page",
+                    "Mock Course Home",
+                    "<h2>Mock Course Home</h2><p>Instructor: Jane Doe</p><p>Email: jane@example.edu</p>",
+                    true,
+                    null,
+                    null,
+                    null
+            );
+        }
+
+        String url = baseUrl + "/courses/" + courseId + "/front_page";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        HttpEntity<String> entity = new HttpEntity<>(headers);
+
+        try {
+            ResponseEntity<CanvasPage> response = restTemplate.exchange(
+                    url,
+                    HttpMethod.GET,
+                    entity,
+                    CanvasPage.class
+            );
+
+            return response.getBody();
+        } catch (Exception e) {
+            System.out.println("Failed to fetch front page from Canvas: " + e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Fetches the roster of teachers/instructors for a course.
+     * @param courseId The Canvas course ID
+     * @return List of teacher users
+     */
+    public List<CanvasTeacher> getCourseTeachers(Long courseId) {
+        if ("ASKTAFORTOKEN".equals(token)) {
+            System.out.println("Using mock teacher data because the real token is missing.");
+            return List.of(new CanvasTeacher(1L, "Jane Doe", "Jane", "Doe, Jane"));
+        }
+
+        String url = baseUrl + "/courses/" + courseId + "/users?enrollment_type[]=teacher";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        HttpEntity<String> entity = new HttpEntity<>(headers);
+
+        try {
+            ResponseEntity<List<CanvasTeacher>> response = restTemplate.exchange(
+                    url,
+                    HttpMethod.GET,
+                    entity,
+                    new ParameterizedTypeReference<List<CanvasTeacher>>() {}
+            );
+
+            return response.getBody() != null ? response.getBody() : List.of();
+        } catch (Exception e) {
+            System.out.println("Failed to fetch teachers from Canvas: " + e.getMessage());
+            return List.of();
         }
     }
 

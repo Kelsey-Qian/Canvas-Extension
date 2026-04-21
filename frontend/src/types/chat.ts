@@ -35,6 +35,11 @@ export interface PageMetadata {
   timestamp: string;
 }
 
+export interface CourseContactPerson {
+  name: string | null;
+  email: string | null;
+}
+
 export interface CourseContactInfo {
   courseId: number;
   canvasCourseId: number;
@@ -47,4 +52,6 @@ export interface CourseContactInfo {
   preferredContactMethod: string | null;
   preferredContactNotes: string | null;
   recommendedComposeTarget: 'gmail' | 'outlook' | null;
+  instructors: CourseContactPerson[];
+  tas: CourseContactPerson[];
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { getCourseContactInfo, sendChatMessage } from '../api/chatApi';
-import { CourseContactInfo, Message, PageMetadata } from '../types/chat';
+import { CourseContactInfo, CourseContactPerson, Message, PageMetadata } from '../types/chat';
 import '../styles/Chat.css';
 
 interface ParsedEmailDraft {
@@ -17,6 +17,27 @@ interface EmailDraftComposer extends ParsedEmailDraft {
 type ComposeTarget = 'gmail' | 'outlook';
 
 const EMAIL_DRAFT_PATTERN = /EMAIL_DRAFT\s*Subject:\s*(.+?)\s*Body:\s*([\s\S]*?)\s*END_EMAIL_DRAFT/s;
+const PAGE_CONTEXT_MAX_AGE_MS = 15_000;
+const PAGE_CONTEXT_REQUEST_TIMEOUT_MS = 1_500;
+const CONTACT_NAME_STOP_WORDS = new Set([
+  'professor',
+  'prof',
+  'instructor',
+  'lecturer',
+  'faculty',
+  'teaching',
+  'assistant',
+  'course',
+  'staff',
+  'ta',
+  'dr',
+]);
+
+interface PageContextSnapshot {
+  content: string | null;
+  metadata: PageMetadata | null;
+  receivedAt: number;
+}
 
 function parseEmailDraft(content: string): ParsedEmailDraft | null {
   const match = content.match(EMAIL_DRAFT_PATTERN);
@@ -64,14 +85,12 @@ function buildGmailComposeUrl(draft: EmailDraftComposer): string {
 
 function buildOutlookComposeUrl(draft: EmailDraftComposer): string {
   const params = new URLSearchParams({
-    path: '/mail/action/compose',
     to: draft.to.trim(),
     subject: draft.subject,
     body: draft.body,
-    online: '1',
   });
 
-  return `https://outlook.office.com/?${params.toString()}`;
+  return `https://outlook.office.com/mail/deeplink/compose?${params.toString()}`;
 }
 
 function getSuggestedRecipient(contactInfo: CourseContactInfo | null): string {
@@ -79,12 +98,186 @@ function getSuggestedRecipient(contactInfo: CourseContactInfo | null): string {
     return '';
   }
 
+  const firstInstructorEmail = contactInfo.instructors?.find((contact) => contact.email)?.email;
+  const firstTaEmail = contactInfo.tas?.find((contact) => contact.email)?.email;
+
   return (
     contactInfo.primaryContactEmail ||
+    firstInstructorEmail ||
+    firstTaEmail ||
     contactInfo.instructorEmail ||
     contactInfo.taEmail ||
     ''
   );
+}
+
+function getSelectableRecipients(contactInfo: CourseContactInfo | null): CourseContactPerson[] {
+  if (!contactInfo) {
+    return [];
+  }
+
+  const contacts = [...(contactInfo.instructors || []), ...(contactInfo.tas || [])];
+  const seen = new Set<string>();
+
+  return contacts.filter((contact) => {
+    const email = contact.email?.trim();
+    if (!email) {
+      return false;
+    }
+
+    const key = email.toLowerCase();
+    if (seen.has(key)) {
+      return false;
+    }
+
+    seen.add(key);
+    return true;
+  });
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeMatchText(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function getContactNameTokens(contact: CourseContactPerson): string[] {
+  const normalizedName = normalizeMatchText(contact.name ?? '');
+
+  return normalizedName
+    .split(/[^a-z0-9]+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 2 && !CONTACT_NAME_STOP_WORDS.has(token));
+}
+
+function containsWholeWord(text: string, token: string): boolean {
+  if (!token) {
+    return false;
+  }
+
+  const pattern = new RegExp(`\\b${escapeRegExp(token)}\\b`, 'i');
+  return pattern.test(text);
+}
+
+function scoreRecipientAgainstText(text: string, contact: CourseContactPerson): number {
+  const normalizedText = normalizeMatchText(text);
+  if (!normalizedText.trim() || !contact.email) {
+    return 0;
+  }
+
+  let score = 0;
+  const normalizedEmail = normalizeMatchText(contact.email);
+  if (normalizedEmail && normalizedText.includes(normalizedEmail)) {
+    score += 200;
+  }
+
+  const normalizedName = normalizeMatchText(contact.name ?? '');
+  if (normalizedName && normalizedText.includes(normalizedName)) {
+    score += 140;
+  }
+
+  const tokens = getContactNameTokens(contact);
+  if (tokens.length > 0) {
+    const lastToken = tokens[tokens.length - 1];
+    if (containsWholeWord(normalizedText, lastToken)) {
+      score += 80;
+    }
+
+    for (const token of tokens.slice(0, -1)) {
+      if (containsWholeWord(normalizedText, token)) {
+        score += 25;
+      }
+    }
+  }
+
+  return score;
+}
+
+function findRecipientFromText(
+  text: string,
+  recipients: CourseContactPerson[]
+): string | null {
+  if (!text.trim()) {
+    return null;
+  }
+
+  let bestMatch: { email: string; score: number } | null = null;
+  let secondBestScore = 0;
+
+  for (const recipient of recipients) {
+    const email = recipient.email?.trim();
+    if (!email) {
+      continue;
+    }
+
+    const score = scoreRecipientAgainstText(text, recipient);
+    if (score <= 0) {
+      continue;
+    }
+
+    if (!bestMatch || score > bestMatch.score) {
+      secondBestScore = bestMatch?.score ?? 0;
+      bestMatch = { email, score };
+    } else if (score > secondBestScore) {
+      secondBestScore = score;
+    }
+  }
+
+  if (!bestMatch || bestMatch.score === secondBestScore) {
+    return null;
+  }
+
+  return bestMatch.email;
+}
+
+function findPreviousUserMessage(messages: Message[], assistantMessageId: number): Message | null {
+  const messageIndex = messages.findIndex((message) => message.id === assistantMessageId);
+  if (messageIndex <= 0) {
+    return null;
+  }
+
+  for (let index = messageIndex - 1; index >= 0; index -= 1) {
+    if (messages[index].role === 'user') {
+      return messages[index];
+    }
+  }
+
+  return null;
+}
+
+function inferDraftRecipient(
+  contactInfo: CourseContactInfo | null,
+  messages: Message[],
+  assistantMessage: Message,
+  parsedDraft: ParsedEmailDraft,
+  fallbackRecipient: string
+): string {
+  const selectableRecipients = getSelectableRecipients(contactInfo);
+  if (selectableRecipients.length === 0) {
+    return fallbackRecipient;
+  }
+
+  const previousUserMessage = findPreviousUserMessage(messages, assistantMessage.id);
+  const candidateTexts = [
+    previousUserMessage?.content ?? '',
+    parsedDraft.subject,
+    parsedDraft.body,
+    assistantMessage.content,
+  ];
+
+  for (const candidateText of candidateTexts) {
+    const matchedRecipient = findRecipientFromText(candidateText, selectableRecipients);
+    if (matchedRecipient) {
+      return matchedRecipient;
+    }
+  }
+
+  return getSuggestedRecipient(contactInfo) || fallbackRecipient;
 }
 
 function getRecommendedComposeTarget(
@@ -122,6 +315,15 @@ export default function Chat() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const isSendingRef = useRef(false);
+  const pageContextSnapshotRef = useRef<PageContextSnapshot>({
+    content: null,
+    metadata: null,
+    receivedAt: 0,
+  });
+  const pendingPageContextResolverRef = useRef<((snapshot: PageContextSnapshot) => void) | null>(null);
+  const pendingPageContextTimeoutRef = useRef<number | null>(null);
+  const pendingPageContextPromiseRef = useRef<Promise<PageContextSnapshot> | null>(null);
   const isExtensionMode = window.self !== window.top;
 
   const currentCanvasCourseId = parseCanvasCourseId(
@@ -140,13 +342,40 @@ export default function Chat() {
     const handleMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'PAGE_CONTENT_RESPONSE') {
         console.log('[DEBUG] Received page content from parent:', event.data);
-        setCurrentPageContext(event.data.content ?? null);
-        setCurrentPageMetadata(event.data.metadata ?? null);
+        const snapshot = {
+          content: event.data.content ?? null,
+          metadata: event.data.metadata ?? null,
+          receivedAt: Date.now(),
+        };
+
+        pageContextSnapshotRef.current = snapshot;
+        setCurrentPageContext(snapshot.content);
+        setCurrentPageMetadata(snapshot.metadata);
+
+        if (pendingPageContextTimeoutRef.current !== null) {
+          window.clearTimeout(pendingPageContextTimeoutRef.current);
+          pendingPageContextTimeoutRef.current = null;
+        }
+
+        pendingPageContextResolverRef.current?.(snapshot);
+        pendingPageContextResolverRef.current = null;
+        pendingPageContextPromiseRef.current = null;
       }
     };
 
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    window.parent.postMessage({ type: 'REQUEST_PAGE_CONTENT' }, '*');
+
+    return () => {
+      window.removeEventListener('message', handleMessage);
+
+      if (pendingPageContextTimeoutRef.current !== null) {
+        window.clearTimeout(pendingPageContextTimeoutRef.current);
+      }
+
+      pendingPageContextResolverRef.current = null;
+      pendingPageContextPromiseRef.current = null;
+    };
   }, [isExtensionMode]);
 
   useEffect(() => {
@@ -175,38 +404,86 @@ export default function Chat() {
     };
   }, [currentCanvasCourseId]);
 
+  const requestFreshPageContext = () => {
+    if (!isExtensionMode) {
+      return Promise.resolve(pageContextSnapshotRef.current);
+    }
+
+    if (pendingPageContextPromiseRef.current) {
+      return pendingPageContextPromiseRef.current;
+    }
+
+    pendingPageContextPromiseRef.current = new Promise<PageContextSnapshot>((resolve) => {
+      pendingPageContextResolverRef.current = resolve;
+      pendingPageContextTimeoutRef.current = window.setTimeout(() => {
+        pendingPageContextTimeoutRef.current = null;
+        pendingPageContextResolverRef.current = null;
+        pendingPageContextPromiseRef.current = null;
+        resolve(pageContextSnapshotRef.current);
+      }, PAGE_CONTEXT_REQUEST_TIMEOUT_MS);
+
+      window.parent.postMessage({ type: 'REQUEST_PAGE_CONTENT' }, '*');
+    });
+
+    return pendingPageContextPromiseRef.current;
+  };
+
+  const getPageContextForSend = async () => {
+    const snapshot = pageContextSnapshotRef.current;
+    const hasCachedContext = Boolean(snapshot.content || snapshot.metadata);
+    const isFresh = Date.now() - snapshot.receivedAt < PAGE_CONTEXT_MAX_AGE_MS;
+
+    if (hasCachedContext) {
+      if (!isFresh) {
+        void requestFreshPageContext();
+      }
+
+      return snapshot;
+    }
+
+    return requestFreshPageContext();
+  };
+
   const handleSendMessage = async () => {
-    if (!inputMessage.trim()) {
+    const messageToSend = inputMessage.trim();
+    if (!messageToSend || isSendingRef.current) {
       return;
     }
 
-    if (isExtensionMode) {
-      window.parent.postMessage({ type: 'REQUEST_PAGE_CONTENT' }, '*');
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    isSendingRef.current = true;
 
     const userMessage: Message = {
       id: Date.now(),
       role: 'user',
-      content: inputMessage,
+      content: messageToSend,
       createdAt: new Date().toISOString(),
     };
 
     setMessages((prev) => [...prev, userMessage]);
-    const messageToSend = inputMessage;
     setInputMessage('');
     setIsLoading(true);
     setError(null);
 
     try {
+      if (isExtensionMode) {
+        await new Promise<void>((resolve) => {
+          window.requestAnimationFrame(() => resolve());
+        });
+      }
+
+      const pageContextSnapshot = await getPageContextForSend();
+      const canvasCourseId = parseCanvasCourseId(
+        pageContextSnapshot.metadata?.url || currentPageMetadata?.url || document.referrer || null
+      );
+
       const response = await sendChatMessage({
         threadId,
         message: messageToSend,
-        courseId: currentCanvasCourseId ?? undefined,
-        contextType: currentCanvasCourseId ? 'course' : 'general',
-        pageUrl: getPageUrl(currentPageMetadata),
-        title: threadId ? undefined : currentPageMetadata?.title || 'Canvas AI Chat',
-        pageContext: currentPageContext || undefined,
+        courseId: canvasCourseId ?? undefined,
+        contextType: canvasCourseId ? 'course' : 'general',
+        pageUrl: getPageUrl(pageContextSnapshot.metadata || currentPageMetadata),
+        title: threadId ? undefined : pageContextSnapshot.metadata?.title || currentPageMetadata?.title || 'Canvas AI Chat',
+        pageContext: pageContextSnapshot.content || currentPageContext || undefined,
       });
 
       if (!threadId) {
@@ -218,6 +495,7 @@ export default function Chat() {
       setError(err instanceof Error ? err.message : 'Failed to send message');
       setMessages((prev) => prev.filter((msg) => msg.id !== userMessage.id));
     } finally {
+      isSendingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -242,9 +520,17 @@ export default function Chat() {
       return;
     }
 
+    const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(courseContactInfo);
+
     setDraftComposer({
       sourceMessageId: message.id,
-      to: getSuggestedRecipient(courseContactInfo) || lastRecipientEmail,
+      to: inferDraftRecipient(
+        courseContactInfo,
+        messages,
+        message,
+        parsedDraft,
+        fallbackRecipient
+      ),
       subject: parsedDraft.subject,
       body: parsedDraft.body,
     });
@@ -296,6 +582,7 @@ export default function Chat() {
     ? getRecommendedComposeTarget(draftComposer.to, courseContactInfo)
     : 'gmail';
   const alternateComposeTarget = recommendedComposeTarget === 'gmail' ? 'outlook' : 'gmail';
+  const selectableRecipients = getSelectableRecipients(courseContactInfo);
 
   return (
     <div className="chat-container">
@@ -389,6 +676,38 @@ export default function Chat() {
               Close
             </button>
           </div>
+
+          {courseContactInfo && (
+            <div className="email-contact-summary">
+              <div className="email-contact-summary-item">
+                <span>Course</span>
+                <strong>{courseContactInfo.courseName}</strong>
+              </div>
+              {courseContactInfo.preferredContactMethod && (
+                <div className="email-contact-summary-item">
+                  <span>Preferred contact</span>
+                  <strong>{courseContactInfo.preferredContactMethod}</strong>
+                </div>
+              )}
+              {courseContactInfo.preferredContactNotes && (
+                <div className="email-contact-note">{courseContactInfo.preferredContactNotes}</div>
+              )}
+              {selectableRecipients.length > 0 && (
+                <div className="email-recipient-pills">
+                  {selectableRecipients.map((contact) => (
+                    <button
+                      key={contact.email}
+                      type="button"
+                      className="email-recipient-pill"
+                      onClick={() => handleDraftFieldChange('to', contact.email ?? '')}
+                    >
+                      {contact.name ? `${contact.name}: ` : ''}{contact.email}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <label className="email-composer-label">
             To

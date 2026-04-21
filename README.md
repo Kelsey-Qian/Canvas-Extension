@@ -225,7 +225,11 @@ Project_19/
 From the repository root:
 
 ```bash
-# Optional: create an .env at ./llm-service/.env with your OPENAI_API_KEY
+# Copy .env.example to .env and set ENCRYPTION_SECRET_KEY before first startup.
+# Example key generation:
+#   openssl rand -base64 32
+#   powershell -Command "$b=New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)"
+# Optional: create ./llm-service/.env with your OPENAI_API_KEY
 docker compose up -d
 ```
 
