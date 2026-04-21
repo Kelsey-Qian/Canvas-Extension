@@ -40,6 +40,32 @@
   </div>
   <!-- end ylim76 -->
 
+  <!-- jq: extension preferences panel, wired by preferencesPanel.js -->
+  <div class="jq-prefs-section" style="margin-top:14px;">
+    <h3>Preferences</h3>
+    <label for="jq-theme-select" style="display:block;font-size:13px;margin-bottom:4px;">Theme:</label>
+    <select id="jq-theme-select">
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+    <label style="display:block;font-size:13px;margin-bottom:4px;">
+      <input type="checkbox" id="jq-sidebar-collapsed" /> Collapse to-do sidebar
+    </label>
+    <label style="display:block;font-size:13px;margin-bottom:4px;">
+      <input type="checkbox" id="jq-chat-expanded" /> Auto-expand chat on load
+    </label>
+    <label style="display:block;font-size:13px;margin-bottom:4px;">
+      <input type="checkbox" id="jq-reminders-enabled" /> Enable reminders
+    </label>
+    <label style="display:block;font-size:13px;margin-bottom:4px;">
+      <input type="checkbox" id="jq-popup-reminders-enabled" /> Show in-page reminder banner
+    </label>
+    <div id="jq-prefs-status" style="font-size:12px;color:#475467;"></div>
+  </div>
+  <!-- end jq -->
+
+  <script src="../preferences/preferencesApi.js"></script>
+  <script src="preferencesPanel.js"></script>
   <script src="dashboard.js"></script>
   <!-- ylim76: reminder settings logic, isolated in reminder-owned script -->
   <script src="../reminder/reminderSettings.js"></script>

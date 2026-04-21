@@ -4,6 +4,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app.prompts.chat_prompt import SYSTEM_PROMPT
 from app.core.config import settings
 from app.tools.policy_tools import get_course_list, get_course_policy, sync_course_policy
+from app.tools.assignment_tools import get_course_assignments, sync_course_assignments
 
 _checkpointer = InMemorySaver()
 
@@ -20,6 +21,8 @@ def get_chat_agent():
             get_course_list,
             get_course_policy,
             sync_course_policy,
+            get_course_assignments,
+            sync_course_assignments,
         ],
         system_prompt=SYSTEM_PROMPT,
         checkpointer=_checkpointer,
