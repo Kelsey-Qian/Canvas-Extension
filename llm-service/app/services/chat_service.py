@@ -17,6 +17,7 @@ class ChatService:
         thread_id: str | None,
         user_id: int,
         course_id: int | None,
+        canvas_course_id: int | None,
         message: str,
         context_type: str | None,
         page_url: str | None,
@@ -30,7 +31,8 @@ class ChatService:
             db: SQLAlchemy database session
             thread_id: Existing conversation ID (None = new conversation)
             user_id: User ID from Spring authentication
-            course_id: Canvas course context
+            course_id: Local course database ID for session persistence
+            canvas_course_id: Canvas course ID for tool usage and prompt context
             message: User's message content
             context_type: Canvas page type
             page_url: Canvas page URL
@@ -75,14 +77,14 @@ class ChatService:
 
         # Step 3: Build context-aware message for LLM (using anonymized)
         full_message = anonymized_message
-        if context_type or page_url or course_id or page_context:
+        if context_type or page_url or canvas_course_id or page_context:
             context_parts = []
             if context_type:
                 context_parts.append(f"Context: {context_type}")
             if page_url:
                 context_parts.append(f"Page: {page_url}")
-            if course_id:
-                context_parts.append(f"Course ID: {course_id}")
+            if canvas_course_id:
+                context_parts.append(f"Canvas Course ID: {canvas_course_id}")
 
             context_info = " | ".join(context_parts)
             full_message = f"[{context_info}]\n\n{message}"
@@ -108,6 +110,8 @@ class ChatService:
             citations.append(f"Canvas context: {context_type}")
         if page_url:
             citations.append(f"Page URL: {page_url}")
+        if canvas_course_id:
+            citations.append(f"Canvas course ID: {canvas_course_id}")
         citations.append(f"Thread ID: {thread_id}")
 
         # Step 6: Save assistant message to DB (anonymized)

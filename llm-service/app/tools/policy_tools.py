@@ -84,6 +84,46 @@ def get_course_policy(course_id: int) -> str:
 
 
 @tool
+def get_course_contact_info(course_id: int) -> str:
+    """
+    Fetch the stored teaching-team contact details and preferred communication
+    channel for a course.
+
+    Args:
+        course_id: The Canvas course ID
+
+    Returns:
+        A formatted summary of instructor/TA emails and communication guidance
+    """
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            url = f"{SPRING_BOOT_URL}/api/courses/canvas/{course_id}/contact-info"
+            response = client.get(url)
+            response.raise_for_status()
+            contact = response.json()
+
+            result = [f"Course contact info for {contact['courseName']}:"]
+            result.append(f"- Instructor: {contact.get('instructorName') or 'Unknown'}")
+            result.append(f"- Instructor email: {contact.get('instructorEmail') or 'Not found'}")
+            result.append(f"- TA: {contact.get('taName') or 'Unknown'}")
+            result.append(f"- TA email: {contact.get('taEmail') or 'Not found'}")
+            result.append(
+                f"- Preferred contact method: {contact.get('preferredContactMethod') or 'Not found'}"
+            )
+            if contact.get("preferredContactNotes"):
+                result.append(f"- Contact notes: {contact['preferredContactNotes']}")
+            if contact.get("recommendedComposeTarget"):
+                result.append(
+                    f"- Recommended compose target: {contact['recommendedComposeTarget']}"
+                )
+
+            return "\n".join(result)
+
+    except Exception as e:
+        return f"Error fetching contact info: {str(e)}"
+
+
+@tool
 def sync_course_policy(course_id: int) -> str:
     """
     Synchronize and update course policy information from Canvas.
