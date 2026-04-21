@@ -1,238 +1,334 @@
-# Specification Document
+# Canvas Extension — Team 19
 
+A Chrome extension that enhances the Canvas LMS UI with a redesigned to-do sidebar, in-page reminder banners, and an embedded AI chat assistant. The extension is backed by a Spring Boot API, a MySQL database, and a FastAPI LLM service, all orchestrated with Docker Compose.
 
-### Team Name
+## Project Abstract
 
-Team 19
+Canvas can feel cluttered and hard to navigate for students managing assignments across multiple courses. Our project is a Chrome extension that injects an alternative UI on top of Canvas pages: a cleaner to-do list, configurable due-date reminders, persisted per-user preferences, and an AI chat assistant that can read the current page and answer questions about course content. A Spring Boot backend persists user data in MySQL and proxies Canvas API calls, while a FastAPI + LangChain service handles chat-oriented LLM workflows.
 
-<!--The name of your team.-->
+## Customer
 
-### Project Abstract
+College students (initially UW-Madison undergraduates) who find the stock Canvas interface cluttered. Our CS 506 TA, Nick Boddy, is the specific customer for this semester.
 
-Our project will redesign the Canvas UI in order to make Canvas easier to interact with and more useful for students. We are utizilizing the Canvas API and building a custom frontend to clean up clutter and prioritize useful features such as the calendar in order to become a functional hub for task management as well as finding assignments.
-
-<!--A one paragraph summary of what the software will do.-->
-
-### Customer
-
-The general customer for this product is a college student, whether at UW-Madison or elsewhere, who dislikes or struggles with the standard Canvas interface. Our design will better prioritze the most important features that students use such as the calendar and to-do list, and will serve as a much better hub for managing the student's workflow. Our specific customer for this product is our TA, Nick Boddy. This product will serve him by improving staff workflow tools, and providing a cleaner interface to publish materials and grade assignments.
-
-<!--A brief description of the customer for this software, both in general (the population who might eventually use such a system) and specifically for this document (the customer(s) who informed this document). Every project will have a customer from the CS506 instructional staff. Requirements should not be derived simply from discussion among team members. Ideally your customer should not only talk to you about requirements but also be excited later in the semester to use the system.-->
-
-## Specification
-
-<!--A detailed specification of the system. UML, or other diagrams, such as finite automata, or other appropriate specification formalisms, are encouraged over natural language.-->
-
-<!--Include sections, for example, illustrating the database architecture (with, for example, an ERD).-->
-
-<!--Included below are some sample diagrams, including some example tech stack diagrams.-->
-
-#### Reminder Backend Flow
-
-The backend includes a reminder delivery flow for extension to-do items. Reminder rules are stored per user, reminder deliveries are generated from due dates, and the extension can retrieve or dismiss popup reminders through the API.
-
-Reminder API endpoints:
-
-- `GET /api/reminders/active`
-  Returns popup reminders for the default user when `scheduledFor <= now` and the reminder has not been handled yet.
-- `PATCH /api/reminders/{deliveryId}/dismiss`
-  Marks a popup reminder as dismissed, stores the handled timestamp in `sentAt`, and returns the updated reminder payload.
-
-Reminder delivery behavior:
-
-- `scheduleReminderDeliveries()` creates missing `reminder_delivery` rows for todos with a due date and `reminderEnabled=true`.
-- Popup reminders stay active while `sentAt` is `null`; dismissing a popup changes status to `dismissed`.
-
-Relevant backend files:
-
-- `backend/src/main/java/com/chatbot/service/ReminderService.java`
-- `backend/src/main/java/com/chatbot/controller/ReminderController.java`
-- `backend/src/main/java/com/chatbot/repository/ReminderDeliveryRepository.java`
-
-Reminder tests:
-
-- `backend/src/test/java/com/chatbot/service/ReminderServiceTest.java`
-- `backend/src/test/java/com/chatbot/controller/ReminderControllerTest.java`
-
-Reminder-related environment variables:
-
-- `APP_REMINDERS_POLL_MS` controls how often reminder deliveries are generated.
-
-#### Technology Stack
+## Tech Stack
 
 ```mermaid
-flowchart RL
-subgraph Front End
-    A(Typescript, React)
-end
-    
-subgraph Back End
-    B(Java, SpringBoot)
-end
-    
-subgraph Database
-    C[(MySQL)]
-end
+flowchart LR
+    subgraph Browser
+        EXT[Chrome Extension<br/>MV3 content scripts]
+        CHAT[Chat UI iframe<br/>React + TypeScript + Vite]
+    end
 
-A <-->|REST API| B
-B <--> C
+    subgraph Services
+        BE[Spring Boot Backend<br/>Java 17]
+        LLM[LLM Service<br/>FastAPI + LangChain]
+    end
+
+    subgraph Data
+        DB[(MySQL 8)]
+        CANVAS[Canvas REST API]
+    end
+
+    EXT -->|REST| BE
+    EXT -->|Bearer token| CANVAS
+    CHAT -->|REST| BE
+    BE --> DB
+    BE --> LLM
+    BE -->|proxy| CANVAS
+    LLM --> DB
 ```
 
-#### Database
+| Layer | Technology |
+|-------|-----------|
+| Extension | Chrome MV3, vanilla JS content scripts, `chrome.storage` for token |
+| Chat UI (iframe) | React 18, TypeScript, Vite |
+| Backend | Java 17, Spring Boot 3, Spring Data JPA, Hibernate validate mode |
+| LLM service | Python, FastAPI, LangChain, LangGraph |
+| Database | MySQL 8 |
+| Orchestration | Docker Compose |
+
+## Database Schema
+
+See [DATABASE.md](DATABASE.md) for the full schema description, initialization flow, and index list. The entities currently mapped in JPA are shown below.
 
 ```mermaid
 erDiagram
-    User ||--o{ UserPreference : "configures"
-    User ||--o{ Course : "has access to"
+    AppUser ||--o| ExtensionPreference : "configures"
+    AppUser ||--o{ TodoItem : "owns"
+    AppUser ||--o{ ReminderRule : "owns"
+    AppUser ||--o{ ChatSession : "owns"
     Course ||--o{ Assignment : "contains"
-    Course ||--o{ CustomTag : "labeled with"
+    TodoItem }o--|| ReminderDelivery : "triggers"
+    ReminderRule ||--o{ ReminderDelivery : "generates"
+    ChatSession ||--o{ ChatMessage : "contains"
 
-    User {
-        int user_id PK
-        int canvas_id "External Canvas ID"
-        string full_name
-        string api_token "Encrypted"
-        datetime last_login
+    AppUser {
+        BIGINT id PK
+        BIGINT canvas_id UK
+        VARCHAR full_name
+        VARCHAR email UK
+        VARCHAR api_token
+        DATETIME last_login
     }
 
-    UserPreference {
-        int pref_id PK
-        int user_id FK
-        string theme "Dark/Light"
-        string dashboard_layout "Grid/List"
-        boolean notifications_enabled
+    ExtensionPreference {
+        BIGINT id PK
+        BIGINT user_id FK
+        VARCHAR theme
+        BOOLEAN sidebar_collapsed
+        BOOLEAN chat_expanded
+        BOOLEAN reminders_enabled
+        BOOLEAN popup_reminders_enabled
     }
 
     Course {
-        int local_course_id PK
-        int canvas_course_id "External ID"
-        string course_name
-        string course_code
-        datetime last_synced "For API Refresh"
+        BIGINT id PK
+        BIGINT canvas_course_id UK
+        VARCHAR course_name
+        VARCHAR course_code
+        DATETIME last_synced
     }
 
     Assignment {
-        int local_assign_id PK
-        int local_course_id FK
-        string title
-        datetime due_date
-        float points_possible
-        string status "Submitted/Missing"
+        BIGINT id PK
+        BIGINT course_id FK
+        BIGINT canvas_assignment_id
+        VARCHAR title
+        DATETIME due_at
+        DECIMAL points_possible
+    }
+
+    TodoItem {
+        BIGINT id PK
+        BIGINT user_id FK
+        BIGINT course_id FK
+        BIGINT assignment_id FK
+        VARCHAR title
+        DATETIME due_at
+        VARCHAR status
+        BOOLEAN reminder_enabled
+    }
+
+    ReminderRule {
+        BIGINT id PK
+        BIGINT user_id FK
+        INT offset_minutes
+        BOOLEAN enabled
+    }
+
+    ReminderDelivery {
+        BIGINT id PK
+        BIGINT todo_item_id FK
+        BIGINT rule_id FK
+        DATETIME scheduled_for
+        DATETIME sent_at
+        VARCHAR status
+    }
+
+    ChatSession {
+        BIGINT id PK
+        BIGINT user_id FK
+        BIGINT course_id FK
+    }
+
+    ChatMessage {
+        BIGINT id PK
+        BIGINT session_id FK
+        VARCHAR role
+        TEXT content
     }
 ```
 
-#### Class Diagram
+## REST API
 
-```mermaid
-classDiagram
-    class CanvasService {
-        +String apiUrl
-        +String apiToken
-        +getCourses()
-        +getAssignments(courseId)
-    }
+All endpoints are served by the Spring Boot backend at `http://localhost:8080` and respond with JSON. In the current single-user dev configuration the backend resolves the active user from `APP_DEFAULT_USER_EMAIL` (default `demo-user@example.com`).
 
-    class CourseController {
-        -CanvasService canvasService
-        +getAllCourses()
-        +getCourseDetails(id)
-    }
+### Health
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/health` | Liveness probe. |
 
-    class Course {
-        -int id
-        -String name
-        -String term
-        -List~Assignment~ assignments
-    }
+### Courses
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/courses` | Return cached courses for the current user, ordered for UI display. |
+| POST | `/api/courses/sync` | Refresh the local course cache from Canvas and return the updated list. |
 
-    CourseController --> CanvasService : uses
-    CanvasService ..> Course : returns
+### Todos
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/todos` | Return todos for the current user. |
+| POST | `/api/todos` | Create a new todo item from the request payload. |
+| PATCH | `/api/todos/{todoId}/complete` | Mark the given todo as completed. |
+
+### Extension Preferences
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/preferences` | Return the current user's preferences (theme, sidebar state, chat expansion, reminder toggles). Auto-seeds defaults on first call. |
+| PATCH | `/api/preferences` | Update all preference fields for the current user. |
+
+### Reminders
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/reminders/active` | Return popup reminders currently due. Optional `X-Canvas-Token` header used server-side for Canvas lookups. |
+| PATCH | `/api/reminders/{deliveryId}/dismiss` | Mark a popup reminder as dismissed. |
+| GET | `/api/reminders/rules` | Return the current user's popup reminder rule (seeds a default 30-minute rule if none exists). |
+| PATCH | `/api/reminders/rules/{id}` | Update the offset or enabled flag of a reminder rule. |
+
+### Chat
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/chat/sessions` | List chat sessions for the current user. |
+| POST | `/api/chat/messages` | Send a user message to the AI assistant and receive the response. |
+
+### Course Policies
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/policies/course/{canvasCourseId}` | Return stored course policy / syllabus content for a Canvas course. |
+| POST | `/api/policies/course/{canvasCourseId}/sync` | Re-sync the policy content from Canvas. |
+
+A Postman collection lives at [CanvasExtension.postman_collection.json](CanvasExtension.postman_collection.json) and can be imported as a starting point for manual API testing.
+
+## Repository Layout
+
+```
+Project_19/
+├── backend/                 Spring Boot service (Java 17, Maven)
+├── chrome-extension/        MV3 extension: content scripts + popup + chat iframe host
+│   ├── manifest.json
+│   ├── background.js
+│   ├── scripts/             Feature folders: todo/, reminder/, preferences/, dashboard/, calendar/
+│   ├── chat/                Built React chat iframe (copied from ../frontend/build)
+│   └── popup/
+├── frontend/                React + TypeScript chat UI (built and loaded via iframe)
+├── llm-service/             FastAPI + LangChain service
+├── init-db/                 MySQL schema bootstrap (01-schema.sql)
+├── scripts/                 bootstrap-db.sh and other operational scripts
+├── docker-compose.yml       Production-style compose stack
+├── docker-compose.dev.yml   Dev overrides (hot reload, bind mounts)
+├── DATABASE.md              Detailed DB documentation
+├── STYLE.md                 Coding conventions and style guide
+└── README.md                This file
 ```
 
-#### Flowchart
+## Setup
 
-```mermaid
-graph TD;
-    Start([Start]) --> Auth{Has Valid Token?};
-    
-    %% Authentication Phase
-    Auth -- No --> Login[/Prompt for Login/API Key/];
-    Login --> Validate[Validate with Canvas API];
-    Validate -- Invalid --> Error_Msg[/Show Error Message/];
-    Error_Msg --> Login;
-    
-    %% Data Fetching Phase
-    Auth -- Yes --> Fetch_Data[Spring Boot Requests Data];
-    Validate -- Valid --> Fetch_Data;
-    
-    Fetch_Data --> Parallel_Load{Load Data Sources};
-    
-    %% Parallel Processing
-    Parallel_Load -->|External| Canvas_API[Fetch Courses from Canvas];
-    Parallel_Load -->|Local| DB[Fetch Custom Settings from MySQL];
-    
-    %% Data Merging & UI
-    Canvas_API --> Merge_Data[Merge Data & Apply Filters];
-    DB --> Merge_Data;
-    
-    Merge_Data --> Render_UI[/Render React Dashboard/];
-    
-    %% User Interaction
-    Render_UI --> Interaction{User Action};
-    Interaction -- View Course --> Fetch_Course[Load Course Details];
-    Interaction -- Logout --> End([End Session]);
-    
-    Fetch_Course --> Render_UI;
+### Prerequisites
+
+- Docker Desktop (>= 4.x) with Docker Compose v2
+- Google Chrome (for loading the extension)
+- (Optional) Node.js 18+ if you want to run the frontend or extension jest tests outside Docker
+- A Canvas access token — generate one at `https://canvas.wisc.edu/profile/settings` → **Approved Integrations** → **New Access Token**
+
+### 1. Start the backend stack
+
+From the repository root:
+
+```bash
+# Optional: create an .env at ./llm-service/.env with your OPENAI_API_KEY
+docker compose up -d
 ```
 
-#### Behavior
+This builds and runs four containers:
 
-```mermaid
----
-title: State Diagram for Student Access
----
-stateDiagram
-    [*] --> LoggedOut
-    
-    LoggedOut --> Authenticating : Click Login
-    Authenticating --> Dashboard : Valid Credentials
-    Authenticating --> LoggedOut : Invalid Credentials
-    
-    state Dashboard {
-        [*] --> ViewCourses
-        ViewCourses --> ViewAssignment : Select Course
-        ViewAssignment --> ViewCourses : Back
-    }
-    
-    Dashboard --> LoggedOut : Click Logout
+| Container | Port | Purpose |
+|-----------|------|---------|
+| `chatbot-mysql` | 3306 | MySQL 8 |
+| `chatbot-backend` | 8080 | Spring Boot API |
+| `chatbot-llm-service` | 8001 | FastAPI chat service |
+| `chatbot-frontend` | 3000 | Built React chat UI (served by nginx) |
+
+The `db-bootstrap` one-shot container applies `init-db/01-schema.sql` on first startup. Verify the backend is up:
+
+```bash
+curl http://localhost:8080/api/health
 ```
 
-#### Sequence Diagram
+### 2. Seed a default user
 
-```mermaid
-sequenceDiagram
-    participant UI as React Frontend
-    participant App as Spring Boot Backend
-    participant DB as MySQL (Local)
-    participant Canvas as External Canvas API
+The backend expects at least one row in `app_user`. On a fresh database, insert the demo user:
 
-    Note over UI, App: User requests "Dashboard"
-    UI->>App: GET /api/courses
-    
-    activate App
-    App->>DB: Check for User Token/Preferences
-    DB-->>App: Return Token
-    
-    App->>Canvas: GET https://canvas.instructure.com/api/v1/courses
-    activate Canvas
-    Canvas-->>App: Return JSON (Courses)
-    deactivate Canvas
-    
-    App-->>UI: Return Formatted Course List
-    deactivate App
+```bash
+docker exec chatbot-mysql mysql -uchatbot_user -pchatbot_pass chatbot_db \
+  -e "INSERT IGNORE INTO app_user (canvas_id, full_name, email) VALUES (1, 'Demo User', 'demo-user@example.com');"
 ```
 
-## Standards & Conventions
+This email matches `APP_DEFAULT_USER_EMAIL` in `docker-compose.yml`.
 
-<!--This is a link to a seperate coding conventions document / style guide-->
-[Style Guide & Conventions](STYLE.md)
+### 3. Load the Chrome extension
+
+1. Open `chrome://extensions` in Chrome.
+2. Toggle **Developer mode** on (top right).
+3. Click **Load unpacked** and select the [chrome-extension/](chrome-extension/) directory.
+4. Pin the extension icon to the toolbar.
+5. Click the extension icon and paste your Canvas access token into the token field, then click **Save Token**.
+6. Open `https://canvas.wisc.edu` — the redesigned to-do sidebar, reminder banner, and chat launcher should appear.
+
+After any code change to the extension, click the 🔄 icon on the extension card in `chrome://extensions` and reload the Canvas page.
+
+### 4. (Optional) Run the React chat UI in dev mode
+
+```bash
+cd frontend
+npm install
+npm run dev      # Vite dev server on :5173
+```
+
+For production builds used by the extension iframe:
+
+```bash
+cd frontend
+npm run build    # outputs to frontend/build, copy into chrome-extension/chat/ as needed
+```
+
+### 5. Dev overrides (hot reload)
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+```
+
+This mounts local source into the backend, llm-service, and frontend containers for live reload.
+
+## Running Tests
+
+### Backend (JUnit + Spring Boot Test)
+```bash
+cd backend
+./mvnw test             # or: docker compose run --rm backend mvn test
+```
+
+### Chrome extension (Jest)
+```bash
+cd chrome-extension
+npm install
+npm test
+```
+
+### Frontend (placeholder)
+```bash
+cd frontend
+npm run lint
+```
+
+## Environment Variables
+
+Declared in `docker-compose.yml`; override via a `.env` file at the repo root or service-level env files.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `MYSQL_DATABASE` | `chatbot_db` | Local DB name |
+| `MYSQL_USER` / `MYSQL_PASSWORD` | `chatbot_user` / `chatbot_pass` | DB credentials |
+| `MYSQL_ROOT_PASSWORD` | `rootpassword` | MySQL root password |
+| `APP_DEFAULT_USER_EMAIL` | `demo-user@example.com` | Email resolved by `CurrentUserService` |
+| `CANVAS_API_BASE_URL` | `https://canvas.wisc.edu/api/v1` | Canvas API root |
+| `CANVAS_API_TOKEN` | `ASKTAFORTOKEN` | Fallback Canvas token for server-side calls |
+| `APP_REMINDERS_POLL_MS` | `60000` | How often reminder deliveries are generated |
+| `LLM_SERVICE_URL` | `http://llm-service:8001` | Used by backend to reach the chat service |
+
+## Further Reading
+
+- [DATABASE.md](DATABASE.md) — schema, initialization flow, index list
+- [STYLE.md](STYLE.md) — coding conventions
+- [ROLES.md](ROLES.md) — team roles and ownership
+- [SKELETON.md](SKELETON.md) — skeleton / stub plan
+- [RESEARCH/](RESEARCH/) — background research notes
