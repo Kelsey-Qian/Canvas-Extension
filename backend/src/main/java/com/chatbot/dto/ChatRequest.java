@@ -10,6 +10,7 @@ public record ChatRequest(
         String title,         // Session title (for new conversations)
         String pageUrl,       // Canvas page URL
         String contextType,   // Canvas page type (assignment, course, etc.)
-        String message        // User's message content
+        String message,       // User's message content
+        String pageContext    // Current page DOM content (optional)
 ) {
 }

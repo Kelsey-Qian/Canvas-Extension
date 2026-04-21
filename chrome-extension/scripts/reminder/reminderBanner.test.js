@@ -3,10 +3,43 @@ import { waitFor } from '@testing-library/dom';
 
 describe('Reminder Banner pop up and logic', () => {
 
+  /**
+   * Creates a minimal successful fetch response object for reminder API mocks.
+   *
+   * @param {unknown} payload - JSON payload returned by the mocked endpoint.
+   * @returns {{ok: boolean, json: () => Promise<unknown>}} Mocked fetch response.
+   */
+  function createJsonResponse(payload) {
+    return {
+      ok: true,
+      json: async () => payload,
+    };
+  }
+
   // run before each test to wipe the DOM clean (for pop up testing)
   beforeEach(() => {
     document.body.innerHTML = '';
-    jest.resetModules(); 
+    jest.resetModules();
+    global.chrome = {
+      runtime: {
+        lastError: null,
+        sendMessage: jest.fn((message, callback) => {
+          if (message.type === 'getCanvasToken') {
+            callback({ canvasToken: 'shared-token-123' });
+            return;
+          }
+
+          callback({});
+        }),
+      },
+    };
+    // Provide an empty reminder list by default so utility-focused tests can
+    // import the module without triggering noisy network errors.
+    global.fetch = jest.fn().mockResolvedValue(createJsonResponse([]));
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
   });
 
   // !!! testing the helper function logic
@@ -39,37 +72,94 @@ describe('Reminder Banner pop up and logic', () => {
 
   // !!! testing to make sure the pop up shows on a given screen correctly
   describe('pop up shows on screen correctly', () => {
-    
+
     test('automatically injects the reminder banner into the page', async () => {
+      // Mock the live reminder API so the banner renders using backend-shaped data.
+      global.fetch.mockResolvedValue(
+        createJsonResponse([
+          {
+            deliveryId: 9001,
+            scheduledFor: '2026-03-23T12:00:00',
+            todoTitle: 'Finish reminder banner demo',
+            dueAt: '2026-03-24T23:00:00',
+            courseName: 'CS506',
+            status: 'pending',
+          },
+        ])
+      );
+
       require('./reminderBanner.js');
 
       // render the DOM
       await waitFor(() => {
         const banner = document.getElementById('ylim76-reminder-banner');
         expect(banner).toBeInTheDocument();
-        
-        // verify mock data is visible to user !!! change this after full implementation !!!
+
+        // Verify the fetched reminder payload is rendered for the user.
         expect(banner.textContent).toContain('Reminder');
         expect(banner.textContent).toContain('Finish reminder banner demo');
         expect(banner.textContent).toContain('CS506');
       });
+
+      expect(global.fetch).toHaveBeenCalledWith(
+        'http://localhost:8080/api/reminders/active',
+        expect.objectContaining({
+          headers: {
+            'X-Canvas-Token': 'shared-token-123',
+          },
+          signal: expect.any(AbortSignal),
+        })
+      );
     });
 
     test('clicking dismiss correctly removes banner', async () => {
+      // First request loads one active reminder, second request clears the banner
+      // after a successful dismiss so the UI matches the backend state.
+      global.fetch
+        .mockResolvedValueOnce(
+          createJsonResponse([
+            {
+              deliveryId: 9001,
+              scheduledFor: '2026-03-23T12:00:00',
+              todoTitle: 'Finish reminder banner demo',
+              dueAt: '2026-03-24T23:00:00',
+              courseName: 'CS506',
+              status: 'pending',
+            },
+          ])
+        )
+        .mockResolvedValueOnce(createJsonResponse({ status: 'dismissed' }))
+        .mockResolvedValueOnce(createJsonResponse([]));
+
       require('./reminderBanner.js');
 
+      const banner = await waitFor(() => {
+        const renderedBanner = document.getElementById('ylim76-reminder-banner');
+        expect(renderedBanner).toBeInTheDocument();
+        return renderedBanner;
+      });
+
+      // Locate the dismiss button once the reminder is visible.
+      const dismissBtn = banner.querySelector('.ylim76-reminder-dismiss');
+      expect(dismissBtn).toBeInTheDocument();
+
+      dismissBtn.click();
+
       await waitFor(() => {
-        const banner = document.getElementById('ylim76-reminder-banner');
-        expect(banner).toBeInTheDocument();
-        
-        // locate the dismiss button
-        const dismissBtn = banner.querySelector('.ylim76-reminder-dismiss');
-        
-        dismissBtn.click();
-        
-        // checking that reminder banner is not located on the screen after dismissal
         expect(document.getElementById('ylim76-reminder-banner')).not.toBeInTheDocument();
       });
+
+      expect(global.fetch).toHaveBeenNthCalledWith(
+        2,
+        'http://localhost:8080/api/reminders/9001/dismiss',
+        expect.objectContaining({
+          headers: {
+            'X-Canvas-Token': 'shared-token-123',
+          },
+          method: 'PATCH',
+          signal: expect.any(AbortSignal),
+        })
+      );
     });
   });
 

@@ -4,6 +4,7 @@ import com.chatbot.entity.TodoItem;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Repository for persisted todo items.
@@ -24,4 +25,13 @@ public interface TodoItemRepository extends JpaRepository<TodoItem, Long> {
      * @return due todo items eligible for reminder scheduling
      */
     List<TodoItem> findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc(String status);
+
+    /**
+     * Finds one todo linked to a specific assignment for a specific user.
+     *
+     * @param userId local user identifier
+     * @param assignmentId local assignment identifier
+     * @return matching todo when present
+     */
+    Optional<TodoItem> findByUserIdAndAssignmentId(Long userId, Long assignmentId);
 }

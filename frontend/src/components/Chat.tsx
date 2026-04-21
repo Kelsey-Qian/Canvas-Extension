@@ -30,6 +30,9 @@ export default function Chat() {
   // Check if running inside Chrome Extension iframe
   const isExtensionMode = window.self !== window.top;
 
+  // Current page context (populated when user requests it)
+  const [currentPageContext, setCurrentPageContext] = useState<string | null>(null);
+
   // ========================================
   // Effects
   // ========================================
@@ -39,13 +42,44 @@ export default function Chat() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  // Listen for page content responses from parent (Content Script)
+  useEffect(() => {
+    if (!isExtensionMode) return;
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'PAGE_CONTENT_RESPONSE') {
+        console.log('[DEBUG] Received page content from parent:', event.data);
+        setCurrentPageContext(event.data.content);
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [isExtensionMode]);
+
   // ========================================
   // Core Logic: Send Message
   // ========================================
 
   const handleSendMessage = async () => {
+    console.log('[DEBUG] handleSendMessage called');
+
     // Prevent empty messages
-    if (!inputMessage.trim()) return;
+    if (!inputMessage.trim()) {
+      console.log('[DEBUG] Empty message, returning');
+      return;
+    }
+
+    console.log('[DEBUG] Input message:', inputMessage);
+
+    // Request current page content if in extension mode
+    if (isExtensionMode) {
+      console.log('[DEBUG] Requesting page content from parent');
+      window.parent.postMessage({ type: 'REQUEST_PAGE_CONTENT' }, '*');
+
+      // Wait a bit for response (simple approach)
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
 
     // Optimistic UI update: immediately display user message
     const userMessage: Message = {
@@ -55,7 +89,9 @@ export default function Chat() {
       createdAt: new Date().toISOString(),
     };
 
+    console.log('[DEBUG] Setting optimistic message');
     setMessages((prev) => [...prev, userMessage]);
+    const messageToSend = inputMessage; // Save before clearing
     setInputMessage('');
     setIsLoading(true);
     setError(null);
@@ -65,19 +101,26 @@ export default function Chat() {
       // 1. First message: threadId = null
       // 2. Subsequent messages: use saved threadId
       // ========================================
+      console.log('[DEBUG] Sending message to API, threadId:', threadId);
+      console.log('[DEBUG] Page context:', currentPageContext ? 'Available (' + currentPageContext.length + ' chars)' : 'None');
+
       const response = await sendChatMessage({
         threadId: threadId, // null = new conversation, string = existing conversation
-        message: inputMessage,
+        message: messageToSend,
         courseId: undefined, // Pass via props if needed
         contextType: 'general',
         pageUrl: window.location.href,
         title: threadId ? undefined : 'Canvas AI Chat', // Set title only for new conversations
+        pageContext: currentPageContext || undefined, // Include page context if available
       });
+
+      console.log('[DEBUG] API response received:', response);
 
       // ========================================
       // 3. Save threadId from response to state
       // ========================================
       if (!threadId) {
+        console.log('[DEBUG] Setting threadId:', response.threadId);
         setThreadId(String(response.threadId));
       }
 
@@ -85,14 +128,17 @@ export default function Chat() {
       // 4. Replace with full message list from server
       //    (Trust server response instead of optimistic update)
       // ========================================
+      console.log('[DEBUG] Setting messages from response:', response.messages);
       setMessages(response.messages);
     } catch (err) {
+      console.error('[DEBUG] Error caught:', err);
       setError(err instanceof Error ? err.message : 'Failed to send message');
       console.error('Chat error:', err);
 
       // Rollback optimistic update on error
       setMessages((prev) => prev.filter((msg) => msg.id !== userMessage.id));
     } finally {
+      console.log('[DEBUG] Finally block, setting isLoading to false');
       setIsLoading(false);
     }
   };
