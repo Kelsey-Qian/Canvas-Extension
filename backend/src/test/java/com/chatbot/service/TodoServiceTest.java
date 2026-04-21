@@ -92,7 +92,7 @@ class TodoServiceTest {
     @Test
     void createTodoSetsDefaultPriorityWhenPriorityIsNull() {
         AppUser user = buildUser(3L, "student@example.com");
-        TodoRequest request = new TodoRequest("Do homework", null, null, null, null, false);
+        TodoRequest request = new TodoRequest("Do homework", null, null, null, null, null, false);
 
         when(currentUserService.getDefaultUser()).thenReturn(user);
         when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -110,7 +110,7 @@ class TodoServiceTest {
     @Test
     void createTodoSetsDefaultPriorityWhenPriorityIsBlank() {
         AppUser user = buildUser(4L, "student@example.com");
-        TodoRequest request = new TodoRequest("Do homework", null, null, "   ", null, false);
+        TodoRequest request = new TodoRequest("Do homework", null, null, null, "   ", null, false);
 
         when(currentUserService.getDefaultUser()).thenReturn(user);
         when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -128,7 +128,7 @@ class TodoServiceTest {
     @Test
     void createTodoSetsPendingStatusAndCustomSourceType() {
         AppUser user = buildUser(5L, "student@example.com");
-        TodoRequest request = new TodoRequest("Read chapter", null, null, "high", null, false);
+        TodoRequest request = new TodoRequest("Read chapter", null, null, null, "high", null, false);
 
         when(currentUserService.getDefaultUser()).thenReturn(user);
         when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -148,7 +148,7 @@ class TodoServiceTest {
     void createTodoLinksToCourseWhenCourseIdIsProvided() {
         AppUser user = buildUser(6L, "student@example.com");
         Course course = buildCourse(51L, "CS 506");
-        TodoRequest request = new TodoRequest("Lab report", null, 51L, null, null, false);
+        TodoRequest request = new TodoRequest("Lab report", null, 51L, null, null, null, false);
 
         when(currentUserService.getDefaultUser()).thenReturn(user);
         when(courseRepository.findById(51L)).thenReturn(Optional.of(course));
@@ -167,7 +167,7 @@ class TodoServiceTest {
     @Test
     void createTodoThrowsWhenCourseIdDoesNotExist() {
         AppUser user = buildUser(7L, "student@example.com");
-        TodoRequest request = new TodoRequest("Lab report", null, 99L, null, null, false);
+        TodoRequest request = new TodoRequest("Lab report", null, 99L, null, null, null, false);
 
         when(currentUserService.getDefaultUser()).thenReturn(user);
         when(courseRepository.findById(99L)).thenReturn(Optional.empty());
@@ -186,7 +186,7 @@ class TodoServiceTest {
     @Test
     void createTodoParsesValidDueAtString() {
         AppUser user = buildUser(8L, "student@example.com");
-        TodoRequest request = new TodoRequest("Submit project", null, null, null, "2026-05-01T23:59", false);
+        TodoRequest request = new TodoRequest("Submit project", null, null, null, null, "2026-05-01T23:59", false);
 
         when(currentUserService.getDefaultUser()).thenReturn(user);
         when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -204,7 +204,7 @@ class TodoServiceTest {
     @Test
     void createTodoThrowsForMalformedDueAtString() {
         AppUser user = buildUser(9L, "student@example.com");
-        TodoRequest request = new TodoRequest("Submit project", null, null, null, "not-a-date", false);
+        TodoRequest request = new TodoRequest("Submit project", null, null, null, null, "not-a-date", false);
 
         when(currentUserService.getDefaultUser()).thenReturn(user);
 
@@ -213,7 +213,7 @@ class TodoServiceTest {
                 () -> todoService.createTodo(request)
         );
 
-        assertEquals("Invalid dueAt format. Use ISO-8601 LocalDateTime.", exception.getMessage());
+        assertEquals("Invalid dueAt format. Use ISO-8601 date time.", exception.getMessage());
     }
 
     /**
@@ -222,7 +222,7 @@ class TodoServiceTest {
     @Test
     void createTodoSetsDueAtToNullWhenDueAtIsNull() {
         AppUser user = buildUser(10L, "student@example.com");
-        TodoRequest request = new TodoRequest("No deadline", null, null, null, null, false);
+        TodoRequest request = new TodoRequest("No deadline", null, null, null, null, null, false);
 
         when(currentUserService.getDefaultUser()).thenReturn(user);
         when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -240,7 +240,7 @@ class TodoServiceTest {
     @Test
     void createTodoSetsDueAtToNullWhenDueAtIsBlank() {
         AppUser user = buildUser(20L, "student@example.com");
-        TodoRequest request = new TodoRequest("No deadline", null, null, null, "  ", false);
+        TodoRequest request = new TodoRequest("No deadline", null, null, null, null, "  ", false);
 
         when(currentUserService.getDefaultUser()).thenReturn(user);
         when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -260,7 +260,8 @@ class TodoServiceTest {
         AppUser user = buildUser(30L, "student@example.com");
         TodoItem todoItem = buildTodo(61L, user, "Finish assignment", LocalDateTime.of(2026, 4, 20, 17, 0));
 
-        when(todoItemRepository.findById(61L)).thenReturn(Optional.of(todoItem));
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByIdAndUserId(61L, 30L)).thenReturn(Optional.of(todoItem));
         when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ArgumentCaptor<TodoItem> captor = ArgumentCaptor.forClass(TodoItem.class);
@@ -276,11 +277,52 @@ class TodoServiceTest {
      */
     @Test
     void markCompleteThrowsWhenTodoIdDoesNotExist() {
-        when(todoItemRepository.findById(999L)).thenReturn(Optional.empty());
+        AppUser user = buildUser(31L, "student@example.com");
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByIdAndUserId(999L, 31L)).thenReturn(Optional.empty());
 
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> todoService.markComplete(999L)
+        );
+
+        assertEquals("Todo not found", exception.getMessage());
+    }
+
+    /**
+     * Checks that markIncomplete sets status to "pending" and clears completedAt.
+     */
+    @Test
+    void markIncompleteSetsStatusAndClearsCompletedAt() {
+        AppUser user = buildUser(32L, "student@example.com");
+        TodoItem todoItem = buildTodo(62L, user, "Finish assignment", LocalDateTime.of(2026, 4, 20, 17, 0));
+        todoItem.setStatus("completed");
+        todoItem.setCompletedAt(LocalDateTime.of(2026, 4, 20, 18, 0));
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByIdAndUserId(62L, 32L)).thenReturn(Optional.of(todoItem));
+        when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ArgumentCaptor<TodoItem> captor = ArgumentCaptor.forClass(TodoItem.class);
+        todoService.markIncomplete(62L);
+        verify(todoItemRepository).save(captor.capture());
+
+        assertEquals("pending", captor.getValue().getStatus());
+        assertNull(captor.getValue().getCompletedAt());
+    }
+
+    /**
+     * Checks that markIncomplete throws IllegalArgumentException when todoId does not exist.
+     */
+    @Test
+    void markIncompleteThrowsWhenTodoIdDoesNotExist() {
+        AppUser user = buildUser(33L, "student@example.com");
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByIdAndUserId(1000L, 33L)).thenReturn(Optional.empty());
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> todoService.markIncomplete(1000L)
         );
 
         assertEquals("Todo not found", exception.getMessage());

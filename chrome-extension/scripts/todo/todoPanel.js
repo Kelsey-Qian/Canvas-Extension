@@ -11,7 +11,7 @@
  *   6. todoPanel.js   ← this file
  */
 
-/* global injectModalStyles, getCanvasToken, fetchTodoAssignments, fetchUserTasks, parseAssignments, parseUserTasks, groupAssignments, openTaskModal, createDaySection, createAssignmentItem */
+/* global injectModalStyles, getCanvasToken, fetchTodoAssignments, fetchUserTasks, parseAssignments, parseUserTasks, groupAssignments, openTaskModal, createDaySection, createAssignmentItem, updateProgressBar */
 
 if (window.top === window.self) {
   window.addEventListener("load", () => {
@@ -45,8 +45,23 @@ async function loadCanvasTodo() {
 
   const canvasAssignments = Array.isArray(todoItems)     ? parseAssignments(todoItems)   : [];
   const userAssignments   = Array.isArray(userTaskItems) ? parseUserTasks(userTaskItems)  : [];
+  const customUserAssignments = userAssignments.filter(task => task.sourceType === "custom");
+  const canvasStatusByUrl = new Map(
+    userAssignments
+      .filter(task => task.sourceType === "canvas_external" && task.url)
+      .map(task => [task.url, task])
+  );
 
-  injectCustomSidebar([...canvasAssignments, ...userAssignments]);
+  canvasAssignments.forEach((assignment) => {
+    const persistedTask = canvasStatusByUrl.get(assignment.url);
+    if (!persistedTask) return;
+
+    assignment.id = persistedTask.id;
+    assignment.status = persistedTask.status;
+    assignment.completed = persistedTask.completed;
+  });
+
+  injectCustomSidebar([...canvasAssignments, ...customUserAssignments]);
 }
 
 /**
@@ -119,6 +134,7 @@ function injectCustomSidebar(assignments = []) {
 
   customWidget.appendChild(content);
   rightSide.prepend(customWidget);
+  updateProgressBar();
   applySidebarCollapsed(customWidget, prefs.sidebarCollapsed);
   canvasTodoInjected = true;
 }

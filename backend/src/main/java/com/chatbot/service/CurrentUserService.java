@@ -5,6 +5,8 @@ import com.chatbot.repository.AppUserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+
 /**
  * Resolves the current working user for local development workflows.
  */
@@ -31,6 +33,23 @@ public class CurrentUserService {
     public AppUser getDefaultUser() {
         return appUserRepository.findByEmail(defaultUserEmail)
                 .orElseGet(() -> appUserRepository.findAll().stream().findFirst()
-                        .orElseThrow(() -> new IllegalStateException("No application users found")));
+                        .orElseGet(this::createDefaultUser));
+    }
+
+    /**
+     * Creates a local development user when the database is empty.
+     */
+    private AppUser createDefaultUser() {
+        AppUser user = new AppUser();
+        user.setEmail(defaultUserEmail);
+        user.setFullName("Local Demo User");
+        user.setCanvasId(buildCanvasId(defaultUserEmail));
+        user.setLastLogin(LocalDateTime.now());
+        return appUserRepository.save(user);
+    }
+
+    private long buildCanvasId(String email) {
+        long hash = Math.abs(email.toLowerCase().hashCode());
+        return hash == 0 ? 1 : hash;
     }
 }
