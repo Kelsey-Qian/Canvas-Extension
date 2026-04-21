@@ -52,52 +52,14 @@ async function loadCanvasTodo() {
       .map(task => [task.url, task])
   );
 
-// Sync the assignment data from storage/state
-canvasAssignments.forEach((assignment) => {
-  const persistedTask = canvasStatusByUrl.get(assignment.url);
-  if (!persistedTask) return;
+  canvasAssignments.forEach((assignment) => {
+    const persistedTask = canvasStatusByUrl.get(assignment.url);
+    if (!persistedTask) return;
 
-  assignment.id = persistedTask.id;
-  assignment.status = persistedTask.status;
-  assignment.completed = persistedTask.completed;
-});
-
-// Build UI components
-const itemTitle = document.createElement("a");
-itemTitle.classList.add("canvas-exten-todo-item-title");
-itemTitle.textContent = item.title;
-itemTitle.href = item.url; 
-itemTitle.style.textDecoration = "none"; 
-itemTitle.style.color = "inherit";
-
-const metaContainer = document.createElement("div");
-metaContainer.classList.add("canvas-exten-todo-meta-container");
-
-const itemCourse = document.createElement("div");
-itemCourse.classList.add("canvas-exten-todo-item-course");
-itemCourse.textContent = item.course;
-
-const itemDue = document.createElement("div");
-itemDue.classList.add("canvas-exten-todo-item-due");
-const dateStr = item.dueDate.toLocaleDateString([], { month: 'short', day: 'numeric' });
-const timeStr = item.dueDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-itemDue.textContent = `Due: ${dateStr} at ${timeStr}`;
-
-metaContainer.append(itemCourse, itemDue);
-textContainer.append(itemTitle, metaContainer);
-
-const checkbox = document.createElement("input");
-checkbox.type = "checkbox";
-checkbox.classList.add("canvas-exten-todo-checkbox");
-
-checkbox.addEventListener("change", (e) => {
-  if (e.target.checked) {
-    li.classList.add("checked");
-  } else {
-    li.classList.remove("checked");
-  }
-  updateProgressBar();
-});
+    assignment.id = persistedTask.id;
+    assignment.status = persistedTask.status;
+    assignment.completed = persistedTask.completed;
+  });
 
   injectCustomSidebar([...canvasAssignments, ...customUserAssignments]);
 }
