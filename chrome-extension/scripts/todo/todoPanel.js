@@ -220,8 +220,8 @@ function setupObserver() {
 }
 
 /**
- * exporting javascript functions for testing
- */
+ * exporting javascript functions for testing
+ */
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     parseAssignments,
