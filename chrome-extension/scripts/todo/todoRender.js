@@ -6,6 +6,8 @@
  * Must be loaded after: todoApi.js, todoParse.js
  */
 
+/* global completeUserTask, incompleteUserTask, setCanvasTaskStatus */
+
 const DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 /**
