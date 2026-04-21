@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     langsmith_tracing: str | None = None
     langsmith_project: str | None = None
 
+    # PHI De-identification settings
+    phi_anonymization_enabled: bool = True
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

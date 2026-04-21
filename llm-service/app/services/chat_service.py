@@ -3,6 +3,8 @@ import json
 from sqlalchemy.orm import Session
 from app.llm.model import get_chat_agent
 from app.models import ChatSession, ChatMessage
+from app.llm.phi_middleware import anonymize_phi, deanonymize_phi
+from app.core.config import settings
 
 
 class ChatService:
@@ -57,17 +59,22 @@ class ChatService:
             db.refresh(session)
             thread_id = str(session.id)
 
-        # Step 2: Save user message to DB
+        # Step 2: Anonymize PHI in user message (if enabled)
+        anonymized_message = message
+        if settings.phi_anonymization_enabled:
+            anonymized_message = anonymize_phi(message)
+
+        # Save anonymized message to DB
         user_message = ChatMessage(
             session_id=session.id,
             role_type="user",
-            content=message,
+            content=anonymized_message,
         )
         db.add(user_message)
         db.commit()
 
-        # Step 3: Build context-aware message for LLM
-        full_message = message
+        # Step 3: Build context-aware message for LLM (using anonymized)
+        full_message = anonymized_message
         if context_type or page_url or course_id or page_context:
             context_parts = []
             if context_type:
@@ -103,19 +110,24 @@ class ChatService:
             citations.append(f"Page URL: {page_url}")
         citations.append(f"Thread ID: {thread_id}")
 
-        # Step 6: Save assistant message to DB
+        # Step 6: Save assistant message to DB (anonymized)
         assistant_message = ChatMessage(
             session_id=session.id,
             role_type="assistant",
-            content=answer,
+            content=answer,  # Still anonymized
             citations_json=json.dumps(citations) if citations else None,
         )
         db.add(assistant_message)
         db.commit()
 
-        # Step 7: Return response with threadId
+        # Step 7: De-anonymize response for user (restore original PHI)
+        deanonymized_answer = answer
+        if settings.phi_anonymization_enabled:
+            deanonymized_answer = deanonymize_phi(answer)
+
+        # Return response with de-anonymized answer
         return {
             "threadId": thread_id,
-            "answer": answer,
+            "answer": deanonymized_answer,  # User sees original PHI
             "citations": citations,
         }
