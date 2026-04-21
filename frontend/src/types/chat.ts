@@ -12,6 +12,7 @@ export interface ChatRequest {
   contextType?: string;
   pageUrl?: string;
   title?: string;
+  pageContext?: string;
 }
 
 export interface ChatResponse {

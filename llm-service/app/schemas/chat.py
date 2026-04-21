@@ -12,6 +12,7 @@ class ChatRequest(BaseModel):
     - contextType: Canvas page type (assignment, course, etc.)
     - pageUrl: Canvas page URL for context
     - title: Optional session title (for new conversations)
+    - pageContext: Current page DOM content (optional)
     """
     threadId: Optional[str] = None
     userId: int
@@ -20,6 +21,7 @@ class ChatRequest(BaseModel):
     contextType: Optional[str] = None
     pageUrl: Optional[str] = None
     title: Optional[str] = None
+    pageContext: Optional[str] = None
 
 class ChatResponse(BaseModel):
     """

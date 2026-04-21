@@ -86,6 +86,7 @@ public class ChatService {
             llmRequest.put("contextType", request.contextType());
             llmRequest.put("pageUrl", request.pageUrl());
             llmRequest.put("title", request.title() != null ? request.title() : "Canvas AI Chat");
+            llmRequest.put("pageContext", request.pageContext());
 
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(llmRequest, headers);
 
