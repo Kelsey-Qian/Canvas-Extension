@@ -40,9 +40,11 @@ function createAssignmentItem(item) {
   const textContainer = document.createElement("div");
   textContainer.classList.add("canvas-exten-todo-text-container");
 
-  const itemTitle = document.createElement("div");
+  const itemTitle = document.createElement("a"); 
   itemTitle.classList.add("canvas-exten-todo-item-title");
   itemTitle.textContent = item.title;
+  
+  itemTitle.href = item.url || "#";
 
   const metaContainer = document.createElement("div");
   metaContainer.classList.add("canvas-exten-todo-meta-container");
