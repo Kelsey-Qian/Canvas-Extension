@@ -28,15 +28,18 @@ public class PolicyService {
     private final CourseDocumentRepository courseDocumentRepository;
     private final CourseRepository courseRepository;
     private final CanvasService canvasService;
+    private final CourseContactInfoExtractor courseContactInfoExtractor;
 
     public PolicyService(
         CourseDocumentRepository courseDocumentRepository,
         CourseRepository courseRepository,
-        CanvasService canvasService
+        CanvasService canvasService,
+        CourseContactInfoExtractor courseContactInfoExtractor
     ) {
         this.courseDocumentRepository = courseDocumentRepository;
         this.courseRepository = courseRepository;
         this.canvasService = canvasService;
+        this.courseContactInfoExtractor = courseContactInfoExtractor;
     }
 
     /**
@@ -91,7 +94,36 @@ public class PolicyService {
         // Sync modules
         syncModules(course, canvasCourseId);
 
+        // Extract contact metadata from the refreshed policy documents.
+        refreshCourseContactInfo(course);
+
         return getCoursePolicies(course.getId());
+    }
+
+    /**
+     * Recomputes stored course contact details from cached policy documents.
+     */
+    @Transactional
+    public void refreshCourseContactInfo(Course course) {
+        List<CourseDocument> documents = courseDocumentRepository.findByCourse(course);
+        CourseContactExtractionResult extracted = courseContactInfoExtractor.extract(documents);
+
+        if (!extracted.hasAnyValue()) {
+            return;
+        }
+
+        course.setInstructorName(firstNonBlank(extracted.instructorName(), course.getInstructorName()));
+        course.setInstructorEmail(firstNonBlank(extracted.instructorEmail(), course.getInstructorEmail()));
+        course.setTaName(firstNonBlank(extracted.taName(), course.getTaName()));
+        course.setTaEmail(firstNonBlank(extracted.taEmail(), course.getTaEmail()));
+        course.setPreferredContactMethod(
+                firstNonBlank(extracted.preferredContactMethod(), course.getPreferredContactMethod())
+        );
+        course.setPreferredContactNotes(
+                firstNonBlank(extracted.preferredContactNotes(), course.getPreferredContactNotes())
+        );
+
+        courseRepository.save(course);
     }
 
     /**
@@ -216,5 +248,9 @@ public class PolicyService {
             document.getSourceUrl(),
             document.getLastSynced()
         );
+    }
+
+    private String firstNonBlank(String primary, String fallback) {
+        return primary != null && !primary.isBlank() ? primary : fallback;
     }
 }

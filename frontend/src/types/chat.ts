@@ -28,3 +28,23 @@ export interface UserPreferences {
   sidebarCollapsed: boolean;
   remindersEnabled: boolean;
 }
+
+export interface PageMetadata {
+  url: string;
+  title: string;
+  timestamp: string;
+}
+
+export interface CourseContactInfo {
+  courseId: number;
+  canvasCourseId: number;
+  courseName: string;
+  instructorName: string | null;
+  instructorEmail: string | null;
+  taName: string | null;
+  taEmail: string | null;
+  primaryContactEmail: string | null;
+  preferredContactMethod: string | null;
+  preferredContactNotes: string | null;
+  recommendedComposeTarget: 'gmail' | 'outlook' | null;
+}

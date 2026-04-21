@@ -1,55 +1,147 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { sendChatMessage } from '../api/chatApi';
-import { Message } from '../types/chat';
+import { getCourseContactInfo, sendChatMessage } from '../api/chatApi';
+import { CourseContactInfo, Message, PageMetadata } from '../types/chat';
 import '../styles/Chat.css';
 
+interface ParsedEmailDraft {
+  subject: string;
+  body: string;
+}
+
+interface EmailDraftComposer extends ParsedEmailDraft {
+  to: string;
+  sourceMessageId: number;
+}
+
+type ComposeTarget = 'gmail' | 'outlook';
+
+const EMAIL_DRAFT_PATTERN = /EMAIL_DRAFT\s*Subject:\s*(.+?)\s*Body:\s*([\s\S]*?)\s*END_EMAIL_DRAFT/s;
+
+function parseEmailDraft(content: string): ParsedEmailDraft | null {
+  const match = content.match(EMAIL_DRAFT_PATTERN);
+
+  if (!match) {
+    return null;
+  }
+
+  const subject = match[1].trim();
+  const body = match[2].trim();
+
+  if (!subject || !body) {
+    return null;
+  }
+
+  return { subject, body };
+}
+
+function parseCanvasCourseId(url: string | null | undefined): number | null {
+  if (!url) {
+    return null;
+  }
+
+  const match = url.match(/\/courses\/(\d+)/);
+  if (!match) {
+    return null;
+  }
+
+  const parsedId = Number(match[1]);
+  return Number.isNaN(parsedId) ? null : parsedId;
+}
+
+function buildGmailComposeUrl(draft: EmailDraftComposer): string {
+  const params = new URLSearchParams({
+    view: 'cm',
+    fs: '1',
+    tf: '1',
+    to: draft.to.trim(),
+    su: draft.subject,
+    body: draft.body,
+  });
+
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}
+
+function buildOutlookComposeUrl(draft: EmailDraftComposer): string {
+  const params = new URLSearchParams({
+    path: '/mail/action/compose',
+    to: draft.to.trim(),
+    subject: draft.subject,
+    body: draft.body,
+    online: '1',
+  });
+
+  return `https://outlook.office.com/?${params.toString()}`;
+}
+
+function getSuggestedRecipient(contactInfo: CourseContactInfo | null): string {
+  if (!contactInfo) {
+    return '';
+  }
+
+  return (
+    contactInfo.primaryContactEmail ||
+    contactInfo.instructorEmail ||
+    contactInfo.taEmail ||
+    ''
+  );
+}
+
+function getRecommendedComposeTarget(
+  recipientEmail: string,
+  contactInfo: CourseContactInfo | null
+): ComposeTarget {
+  const normalizedEmail = recipientEmail.trim().toLowerCase();
+
+  if (normalizedEmail.endsWith('.edu')) {
+    return 'outlook';
+  }
+
+  if (contactInfo?.recommendedComposeTarget === 'outlook') {
+    return 'outlook';
+  }
+
+  return 'gmail';
+}
+
+function getPageUrl(metadata: PageMetadata | null): string {
+  return metadata?.url || document.referrer || window.location.href;
+}
+
 export default function Chat() {
-  // ========================================
-  // State Management (Clearly Defined)
-  // ========================================
-
-  // Conversation thread ID (null = new conversation, string = existing conversation)
   const [threadId, setThreadId] = useState<string | null>(null);
-
-  // Message history
   const [messages, setMessages] = useState<Message[]>([]);
-
-  // Current input message
   const [inputMessage, setInputMessage] = useState('');
-
-  // Loading state (API call in progress)
   const [isLoading, setIsLoading] = useState(false);
-
-  // Error state
   const [error, setError] = useState<string | null>(null);
+  const [currentPageContext, setCurrentPageContext] = useState<string | null>(null);
+  const [currentPageMetadata, setCurrentPageMetadata] = useState<PageMetadata | null>(null);
+  const [courseContactInfo, setCourseContactInfo] = useState<CourseContactInfo | null>(null);
+  const [draftComposer, setDraftComposer] = useState<EmailDraftComposer | null>(null);
+  const [lastRecipientEmail, setLastRecipientEmail] = useState('');
 
-  // Ref for auto-scroll functionality
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  // Check if running inside Chrome Extension iframe
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const isExtensionMode = window.self !== window.top;
 
-  // Current page context (populated when user requests it)
-  const [currentPageContext, setCurrentPageContext] = useState<string | null>(null);
+  const currentCanvasCourseId = parseCanvasCourseId(
+    currentPageMetadata?.url || document.referrer || null
+  );
 
-  // ========================================
-  // Effects
-  // ========================================
-
-  // Scroll to bottom when messages are added
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, draftComposer]);
 
-  // Listen for page content responses from parent (Content Script)
   useEffect(() => {
-    if (!isExtensionMode) return;
+    if (!isExtensionMode) {
+      return;
+    }
 
     const handleMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'PAGE_CONTENT_RESPONSE') {
         console.log('[DEBUG] Received page content from parent:', event.data);
-        setCurrentPageContext(event.data.content);
+        setCurrentPageContext(event.data.content ?? null);
+        setCurrentPageMetadata(event.data.metadata ?? null);
       }
     };
 
@@ -57,120 +149,156 @@ export default function Chat() {
     return () => window.removeEventListener('message', handleMessage);
   }, [isExtensionMode]);
 
-  // ========================================
-  // Core Logic: Send Message
-  // ========================================
-
-  const handleSendMessage = async () => {
-    console.log('[DEBUG] handleSendMessage called');
-
-    // Prevent empty messages
-    if (!inputMessage.trim()) {
-      console.log('[DEBUG] Empty message, returning');
+  useEffect(() => {
+    if (!currentCanvasCourseId) {
+      setCourseContactInfo(null);
       return;
     }
 
-    console.log('[DEBUG] Input message:', inputMessage);
+    let cancelled = false;
 
-    // Request current page content if in extension mode
-    if (isExtensionMode) {
-      console.log('[DEBUG] Requesting page content from parent');
-      window.parent.postMessage({ type: 'REQUEST_PAGE_CONTENT' }, '*');
+    void getCourseContactInfo(currentCanvasCourseId)
+      .then((contactInfo) => {
+        if (!cancelled) {
+          setCourseContactInfo(contactInfo);
+        }
+      })
+      .catch((fetchError) => {
+        console.warn('[DEBUG] Failed to load course contact info:', fetchError);
+        if (!cancelled) {
+          setCourseContactInfo(null);
+        }
+      });
 
-      // Wait a bit for response (simple approach)
-      await new Promise(resolve => setTimeout(resolve, 100));
+    return () => {
+      cancelled = true;
+    };
+  }, [currentCanvasCourseId]);
+
+  const handleSendMessage = async () => {
+    if (!inputMessage.trim()) {
+      return;
     }
 
-    // Optimistic UI update: immediately display user message
+    if (isExtensionMode) {
+      window.parent.postMessage({ type: 'REQUEST_PAGE_CONTENT' }, '*');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
     const userMessage: Message = {
-      id: Date.now(), // Temporary ID
+      id: Date.now(),
       role: 'user',
       content: inputMessage,
       createdAt: new Date().toISOString(),
     };
 
-    console.log('[DEBUG] Setting optimistic message');
     setMessages((prev) => [...prev, userMessage]);
-    const messageToSend = inputMessage; // Save before clearing
+    const messageToSend = inputMessage;
     setInputMessage('');
     setIsLoading(true);
     setError(null);
 
     try {
-      // ========================================
-      // 1. First message: threadId = null
-      // 2. Subsequent messages: use saved threadId
-      // ========================================
-      console.log('[DEBUG] Sending message to API, threadId:', threadId);
-      console.log('[DEBUG] Page context:', currentPageContext ? 'Available (' + currentPageContext.length + ' chars)' : 'None');
-
       const response = await sendChatMessage({
-        threadId: threadId, // null = new conversation, string = existing conversation
+        threadId,
         message: messageToSend,
-        courseId: undefined, // Pass via props if needed
-        contextType: 'general',
-        pageUrl: window.location.href,
-        title: threadId ? undefined : 'Canvas AI Chat', // Set title only for new conversations
-        pageContext: currentPageContext || undefined, // Include page context if available
+        courseId: currentCanvasCourseId ?? undefined,
+        contextType: currentCanvasCourseId ? 'course' : 'general',
+        pageUrl: getPageUrl(currentPageMetadata),
+        title: threadId ? undefined : currentPageMetadata?.title || 'Canvas AI Chat',
+        pageContext: currentPageContext || undefined,
       });
 
-      console.log('[DEBUG] API response received:', response);
-
-      // ========================================
-      // 3. Save threadId from response to state
-      // ========================================
       if (!threadId) {
-        console.log('[DEBUG] Setting threadId:', response.threadId);
         setThreadId(String(response.threadId));
       }
 
-      // ========================================
-      // 4. Replace with full message list from server
-      //    (Trust server response instead of optimistic update)
-      // ========================================
-      console.log('[DEBUG] Setting messages from response:', response.messages);
       setMessages(response.messages);
     } catch (err) {
-      console.error('[DEBUG] Error caught:', err);
       setError(err instanceof Error ? err.message : 'Failed to send message');
-      console.error('Chat error:', err);
-
-      // Rollback optimistic update on error
       setMessages((prev) => prev.filter((msg) => msg.id !== userMessage.id));
     } finally {
-      console.log('[DEBUG] Finally block, setting isLoading to false');
       setIsLoading(false);
     }
   };
 
-  // ========================================
-  // UI Helper: Send with Enter key
-  // ========================================
-
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSendMessage();
+      void handleSendMessage();
     }
   };
-
-  // ========================================
-  // UI Helper: Start new chat
-  // ========================================
 
   const handleNewChat = () => {
     setThreadId(null);
     setMessages([]);
     setError(null);
+    setDraftComposer(null);
   };
 
-  // ========================================
-  // UI Rendering
-  // ========================================
+  const handleOpenDraftComposer = (message: Message) => {
+    const parsedDraft = parseEmailDraft(message.content);
+    if (!parsedDraft) {
+      return;
+    }
+
+    setDraftComposer({
+      sourceMessageId: message.id,
+      to: getSuggestedRecipient(courseContactInfo) || lastRecipientEmail,
+      subject: parsedDraft.subject,
+      body: parsedDraft.body,
+    });
+    setError(null);
+  };
+
+  const handleDraftFieldChange = (
+    field: keyof Omit<EmailDraftComposer, 'sourceMessageId'>,
+    value: string
+  ) => {
+    setDraftComposer((currentDraft) => {
+      if (!currentDraft) {
+        return currentDraft;
+      }
+
+      const updatedDraft = {
+        ...currentDraft,
+        [field]: value,
+      };
+
+      if (field === 'to') {
+        setLastRecipientEmail(value);
+      }
+
+      return updatedDraft;
+    });
+  };
+
+  const handleOpenComposeWindow = (target: ComposeTarget) => {
+    if (!draftComposer) {
+      return;
+    }
+
+    if (!draftComposer.to.trim()) {
+      setError('No course email was detected yet. Enter the professor or TA email before opening mail.');
+      return;
+    }
+
+    const composeUrl =
+      target === 'outlook'
+        ? buildOutlookComposeUrl(draftComposer)
+        : buildGmailComposeUrl(draftComposer);
+
+    window.open(composeUrl, '_blank', 'noopener,noreferrer');
+    setLastRecipientEmail(draftComposer.to.trim());
+  };
+
+  const recommendedComposeTarget = draftComposer
+    ? getRecommendedComposeTarget(draftComposer.to, courseContactInfo)
+    : 'gmail';
+  const alternateComposeTarget = recommendedComposeTarget === 'gmail' ? 'outlook' : 'gmail';
 
   return (
     <div className="chat-container">
-      {/* Header (hidden in extension mode to avoid duplication) */}
       {!isExtensionMode && (
         <div className="chat-header">
           <h2>Canvas AI Assistant</h2>
@@ -182,7 +310,6 @@ export default function Chat() {
         </div>
       )}
 
-      {/* Message Area */}
       <div className="chat-messages">
         {messages.length === 0 && (
           <div className="chat-empty">
@@ -190,21 +317,45 @@ export default function Chat() {
           </div>
         )}
 
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={`message message-${message.role}`}
-          >
-            <div className="message-content">
-              <div className="message-text">
-                <ReactMarkdown>{message.content}</ReactMarkdown>
-              </div>
-              <div className="message-time">
-                {new Date(message.createdAt).toLocaleTimeString()}
+        {messages.map((message) => {
+          const parsedEmailDraft =
+            message.role === 'assistant' ? parseEmailDraft(message.content) : null;
+
+          return (
+            <div
+              key={message.id}
+              className={`message message-${message.role}`}
+            >
+              <div className="message-content">
+                <div className="message-text">
+                  {parsedEmailDraft ? (
+                    <div className="email-draft-preview">
+                      <p className="email-draft-preview-title">Email draft ready.</p>
+                      <p className="email-draft-preview-subject">
+                        <strong>Subject:</strong> {parsedEmailDraft.subject}
+                      </p>
+                      <div className="email-draft-preview-body">{parsedEmailDraft.body}</div>
+                      <div className="email-draft-actions">
+                        <button
+                          type="button"
+                          className="email-draft-button"
+                          onClick={() => handleOpenDraftComposer(message)}
+                        >
+                          Review Draft
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <ReactMarkdown>{message.content}</ReactMarkdown>
+                  )}
+                </div>
+                <div className="message-time">
+                  {new Date(message.createdAt).toLocaleTimeString()}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
 
         {isLoading && (
           <div className="message message-assistant">
@@ -221,16 +372,84 @@ export default function Chat() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Error Message */}
-      {error && (
-        <div className="chat-error">
-          {error}
+      {error && <div className="chat-error">{error}</div>}
+
+      {draftComposer && (
+        <div className="email-composer">
+          <div className="email-composer-header">
+            <div>
+              <h3>Review Email Draft</h3>
+              <p>Edit the draft, then open your mail composer.</p>
+            </div>
+            <button
+              type="button"
+              className="email-composer-close"
+              onClick={() => setDraftComposer(null)}
+            >
+              Close
+            </button>
+          </div>
+
+          <label className="email-composer-label">
+            To
+            <input
+              className="email-composer-input"
+              type="email"
+              value={draftComposer.to}
+              onChange={(e) => handleDraftFieldChange('to', e.target.value)}
+              placeholder="professor@university.edu"
+            />
+          </label>
+
+          <label className="email-composer-label">
+            Subject
+            <input
+              className="email-composer-input"
+              type="text"
+              value={draftComposer.subject}
+              onChange={(e) => handleDraftFieldChange('subject', e.target.value)}
+            />
+          </label>
+
+          <label className="email-composer-label">
+            Body
+            <textarea
+              className="email-composer-textarea"
+              value={draftComposer.body}
+              onChange={(e) => handleDraftFieldChange('body', e.target.value)}
+              rows={8}
+            />
+          </label>
+
+          <div className="email-composer-actions">
+            <button
+              type="button"
+              className="gmail-open-button"
+              onClick={() => handleOpenComposeWindow(recommendedComposeTarget)}
+            >
+              Open in {recommendedComposeTarget === 'outlook' ? 'Outlook' : 'Gmail'}
+            </button>
+            <button
+              type="button"
+              className="email-composer-secondary"
+              onClick={() => handleOpenComposeWindow(alternateComposeTarget)}
+            >
+              Open in {alternateComposeTarget === 'outlook' ? 'Outlook' : 'Gmail'}
+            </button>
+            <button
+              type="button"
+              className="email-composer-secondary"
+              onClick={() => setDraftComposer(null)}
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Input Area */}
       <div className="chat-input-container">
         <textarea
+          ref={inputRef}
           className="chat-input"
           value={inputMessage}
           onChange={(e) => setInputMessage(e.target.value)}
@@ -241,17 +460,17 @@ export default function Chat() {
         />
         <button
           className="chat-send-button"
-          onClick={handleSendMessage}
+          onClick={() => void handleSendMessage()}
           disabled={isLoading || !inputMessage.trim()}
         >
           {isLoading ? '...' : 'Send'}
         </button>
       </div>
 
-      {/* Debug Info (development only) */}
       {import.meta.env.DEV && (
         <div className="chat-debug">
-          Thread ID: {threadId || 'null (new conversation)'}
+          Thread ID: {threadId || 'null (new conversation)'} | Canvas Course ID:{' '}
+          {currentCanvasCourseId || 'unknown'}
         </div>
       )}
     </div>

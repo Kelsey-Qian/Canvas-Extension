@@ -1,5 +1,6 @@
 package com.chatbot.service;
 
+import com.chatbot.dto.CourseContactInfoResponse;
 import com.chatbot.dto.CourseResponse;
 import com.chatbot.entity.Course;
 import com.chatbot.model.CanvasCourse;
@@ -18,10 +19,16 @@ public class CourseService {
 
     private final CourseRepository courseRepository;
     private final CanvasService canvasService;
+    private final PolicyService policyService;
 
-    public CourseService(CourseRepository courseRepository, CanvasService canvasService) {
+    public CourseService(
+            CourseRepository courseRepository,
+            CanvasService canvasService,
+            PolicyService policyService
+    ) {
         this.courseRepository = courseRepository;
         this.canvasService = canvasService;
+        this.policyService = policyService;
     }
 
     /**
@@ -59,6 +66,41 @@ public class CourseService {
     }
 
     /**
+     * Returns stored teaching-team contact details for a Canvas course.
+     * Triggers a policy sync when no contact metadata has been extracted yet.
+     */
+    @Transactional
+    public CourseContactInfoResponse getCourseContactInfoByCanvasId(Long canvasCourseId) {
+        Course course = findOrSyncCourseByCanvasId(canvasCourseId);
+
+        if (!hasContactMetadata(course)) {
+            policyService.syncPoliciesFromCanvas(canvasCourseId);
+            course = courseRepository.findByCanvasCourseId(canvasCourseId)
+                    .orElseThrow(() -> new IllegalArgumentException("Course not found: " + canvasCourseId));
+        } else {
+            policyService.refreshCourseContactInfo(course);
+            course = courseRepository.findById(course.getId())
+                    .orElseThrow(() -> new IllegalArgumentException("Course not found: " + canvasCourseId));
+        }
+
+        return toContactInfoResponse(course);
+    }
+
+    /**
+     * Resolves the local course row for a Canvas course, syncing courses first
+     * when the local cache does not yet contain it.
+     */
+    @Transactional
+    public Course findOrSyncCourseByCanvasId(Long canvasCourseId) {
+        return courseRepository.findByCanvasCourseId(canvasCourseId)
+                .orElseGet(() -> {
+                    syncCoursesFromCanvas();
+                    return courseRepository.findByCanvasCourseId(canvasCourseId)
+                            .orElseThrow(() -> new IllegalArgumentException("Course not found: " + canvasCourseId));
+                });
+    }
+
+    /**
      * Converts a persisted course entity into the API response shape.
      */
     public CourseResponse toResponse(Course course) {
@@ -69,5 +111,53 @@ public class CourseService {
                 course.getCourseCode(),
                 course.getTermName()
         );
+    }
+
+    private CourseContactInfoResponse toContactInfoResponse(Course course) {
+        String primaryContactEmail = firstNonBlank(course.getInstructorEmail(), course.getTaEmail());
+
+        return new CourseContactInfoResponse(
+                course.getId(),
+                course.getCanvasCourseId(),
+                course.getCourseName(),
+                course.getInstructorName(),
+                course.getInstructorEmail(),
+                course.getTaName(),
+                course.getTaEmail(),
+                primaryContactEmail,
+                course.getPreferredContactMethod(),
+                course.getPreferredContactNotes(),
+                determineRecommendedComposeTarget(primaryContactEmail, course.getPreferredContactMethod())
+        );
+    }
+
+    private boolean hasContactMetadata(Course course) {
+        return firstNonBlank(course.getInstructorEmail(), course.getTaEmail()) != null
+                || course.getPreferredContactMethod() != null
+                || course.getPreferredContactNotes() != null;
+    }
+
+    private String determineRecommendedComposeTarget(String email, String preferredContactMethod) {
+        if (preferredContactMethod == null || !"email".equalsIgnoreCase(preferredContactMethod)) {
+            if (email == null) {
+                return null;
+            }
+        }
+
+        if (email != null && email.toLowerCase().endsWith(".edu")) {
+            return "outlook";
+        }
+
+        return email == null ? null : "gmail";
+    }
+
+    private String firstNonBlank(String primary, String fallback) {
+        if (primary != null && !primary.isBlank()) {
+            return primary;
+        }
+        if (fallback != null && !fallback.isBlank()) {
+            return fallback;
+        }
+        return null;
     }
 }

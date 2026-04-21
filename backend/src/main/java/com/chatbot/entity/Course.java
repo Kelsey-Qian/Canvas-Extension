@@ -1,6 +1,8 @@
 package com.chatbot.entity;
 
+import com.chatbot.converter.EncryptedStringConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -31,6 +33,26 @@ public class Course extends BaseTimeEntity {
 
     @Column(name = "term_name")
     private String termName;
+
+    @Column(name = "instructor_name")
+    private String instructorName;
+
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(name = "instructor_email", length = 512)
+    private String instructorEmail;
+
+    @Column(name = "ta_name")
+    private String taName;
+
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(name = "ta_email", length = 512)
+    private String taEmail;
+
+    @Column(name = "preferred_contact_method")
+    private String preferredContactMethod;
+
+    @Column(name = "preferred_contact_notes", length = 2000)
+    private String preferredContactNotes;
 
     @Column(name = "last_synced")
     private LocalDateTime lastSynced;
@@ -69,6 +91,54 @@ public class Course extends BaseTimeEntity {
 
     public void setTermName(String termName) {
         this.termName = termName;
+    }
+
+    public String getInstructorName() {
+        return instructorName;
+    }
+
+    public void setInstructorName(String instructorName) {
+        this.instructorName = instructorName;
+    }
+
+    public String getInstructorEmail() {
+        return instructorEmail;
+    }
+
+    public void setInstructorEmail(String instructorEmail) {
+        this.instructorEmail = instructorEmail;
+    }
+
+    public String getTaName() {
+        return taName;
+    }
+
+    public void setTaName(String taName) {
+        this.taName = taName;
+    }
+
+    public String getTaEmail() {
+        return taEmail;
+    }
+
+    public void setTaEmail(String taEmail) {
+        this.taEmail = taEmail;
+    }
+
+    public String getPreferredContactMethod() {
+        return preferredContactMethod;
+    }
+
+    public void setPreferredContactMethod(String preferredContactMethod) {
+        this.preferredContactMethod = preferredContactMethod;
+    }
+
+    public String getPreferredContactNotes() {
+        return preferredContactNotes;
+    }
+
+    public void setPreferredContactNotes(String preferredContactNotes) {
+        this.preferredContactNotes = preferredContactNotes;
     }
 
     public LocalDateTime getLastSynced() {
