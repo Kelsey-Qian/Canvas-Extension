@@ -29,15 +29,6 @@
     createChatContainer();
     attachEventListeners();
 
-    // Restore persisted chat-expanded state from the backend preference API so
-    // the chat window remembers whether it was open across page reloads.
-    if (window.canvasExtPreferences) {
-      const prefs = await window.canvasExtPreferences.getPreferences();
-      if (prefs.chatExpanded) {
-        expandChat({ persist: false });
-      }
-    }
-
     console.log('[Canvas AI] Chat launcher initialized');
   }
 
