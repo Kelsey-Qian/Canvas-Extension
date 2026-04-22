@@ -189,7 +189,9 @@ public class ReminderService {
             ReminderDelivery delivery = existingDelivery.get();
             // ylim76: allow demo-time interval changes such as "Immediately" to
             // move an unsent reminder forward without creating duplicate rows.
-            if (delivery.getSentAt() == null && !delivery.getScheduledFor().equals(scheduledFor)) {
+            if (delivery.getSentAt() == null
+                    && delivery.getScheduledFor() != null
+                    && !delivery.getScheduledFor().equals(scheduledFor)) {
                 delivery.setScheduledFor(scheduledFor);
                 reminderDeliveryRepository.save(delivery);
             }
