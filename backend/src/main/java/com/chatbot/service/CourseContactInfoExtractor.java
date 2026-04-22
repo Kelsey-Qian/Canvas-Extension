@@ -6,8 +6,10 @@ import org.springframework.web.util.HtmlUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -17,14 +19,52 @@ import java.util.regex.Pattern;
  */
 @Component
 public class CourseContactInfoExtractor {
+    private static final String EMAIL_REGEX =
+            "\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b";
+    private static final String NAME_TOKEN_REGEX = "[A-Z][A-Za-z'\\-]+";
+    private static final String PERSON_NAME_REGEX =
+            NAME_TOKEN_REGEX + "(?:\\s+" + NAME_TOKEN_REGEX + "){1,4}";
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
-            "\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b",
+            EMAIL_REGEX,
             Pattern.CASE_INSENSITIVE
     );
 
     private static final Pattern NAME_AFTER_LABEL_PATTERN = Pattern.compile(
-            "(?i)(?:^|\\b)(professor|instructor|lecturer|faculty|teaching assistant|course assistant|ta)\\s*(?:[:\\-]|is)\\s*([A-Z][a-z]+(?:\\s+[A-Z][a-z]+){0,3})"
+            "(?i)(?:^|\\b)"
+                    + "(professor(?:s)?|instructor(?:s)?|lecturer(?:s)?|"
+                    + "faculty(?: members?)?|teaching assistant(?:s)?|"
+                    + "course assistant(?:s)?|tas?|ta)"
+                    + "\\s*(?:[:\\-]|is|are)\\s*("
+                    + PERSON_NAME_REGEX
+                    + ")"
+    );
+
+    private static final Pattern LABELLED_CONTACT_SEGMENT_PATTERN = Pattern.compile(
+            "(?i)(?:^|\\b)"
+                    + "(professor(?:s)?|instructor(?:s)?|lecturer(?:s)?|"
+                    + "faculty(?: members?)?|teaching assistant(?:s)?|"
+                    + "course assistant(?:s)?|tas?|ta)"
+                    + "\\s*(?:[:\\-]|is|are)\\s*(.+)$"
+    );
+
+    private static final Pattern PERSON_NAME_PATTERN = Pattern.compile(
+            "\\b(" + PERSON_NAME_REGEX + ")\\b"
+    );
+
+    private static final Pattern NAME_WITH_PARENTHESES_EMAIL_PATTERN = Pattern.compile(
+            "(" + PERSON_NAME_REGEX + ")\\s*\\((" + EMAIL_REGEX + ")\\)",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern NAME_WITH_ANGLE_EMAIL_PATTERN = Pattern.compile(
+            "(" + PERSON_NAME_REGEX + ")\\s*<(" + EMAIL_REGEX + ")>",
+            Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern NAME_WITH_SEPARATOR_EMAIL_PATTERN = Pattern.compile(
+            "(" + PERSON_NAME_REGEX + ")\\s*[-,:]\\s*(" + EMAIL_REGEX + ")",
+            Pattern.CASE_INSENSITIVE
     );
 
     private static final List<String> INVALID_NAME_FRAGMENTS = Arrays.asList(
@@ -85,15 +125,12 @@ public class CourseContactInfoExtractor {
         }
 
         List<String> lines = new ArrayList<>();
-        StringBuilder combinedTextBuilder = new StringBuilder();
-
         for (CourseDocument document : documents) {
             String plainText = toPlainText(document.getContentText());
             if (plainText.isBlank()) {
                 continue;
             }
 
-            combinedTextBuilder.append(plainText).append('\n');
             for (String rawLine : plainText.split("\\R")) {
                 String line = rawLine.trim();
                 if (!line.isBlank()) {
@@ -102,48 +139,27 @@ public class CourseContactInfoExtractor {
             }
         }
 
-        String combinedText = combinedTextBuilder.toString();
-        if (combinedText.isBlank()) {
+        if (lines.isEmpty()) {
             return new CourseContactExtractionResult(List.of(), List.of(), null, null);
         }
 
-        String instructorEmail = null;
-        String taEmail = null;
-        String instructorName = null;
-        String taName = null;
+        List<CourseContactPerson> instructors = new ArrayList<>();
+        List<CourseContactPerson> tas = new ArrayList<>();
 
         for (String line : lines) {
             String loweredLine = line.toLowerCase(Locale.ROOT);
-            Matcher emailMatcher = EMAIL_PATTERN.matcher(line);
-            while (emailMatcher.find()) {
-                String email = emailMatcher.group();
-
-                if (taEmail == null && looksLikeTaContext(loweredLine)) {
-                    taEmail = email;
-                    taName = firstNonBlank(taName, extractName(line));
-                    continue;
-                }
-
-                if (instructorEmail == null && looksLikeInstructorContext(loweredLine)) {
-                    instructorEmail = email;
-                    instructorName = firstNonBlank(instructorName, extractName(line));
-                    continue;
-                }
-            }
-
-            if (instructorName == null && looksLikeInstructorContext(loweredLine)) {
-                instructorName = extractName(line);
-            }
-            if (taName == null && looksLikeTaContext(loweredLine)) {
-                taName = extractName(line);
+            if (looksLikeTaContext(loweredLine)) {
+                mergeContacts(tas, extractContacts(line));
+            } else if (looksLikeInstructorContext(loweredLine)) {
+                mergeContacts(instructors, extractContacts(line));
             }
         }
 
         PreferredContactPolicy preferredContactPolicy = detectPreferredContactPolicy(lines);
 
         return new CourseContactExtractionResult(
-                buildContactList(normalize(instructorName), normalize(instructorEmail)),
-                buildContactList(normalize(taName), normalize(taEmail)),
+                normalizeContacts(instructors),
+                normalizeContacts(tas),
                 normalize(preferredContactPolicy.method()),
                 normalize(preferredContactPolicy.note())
         );
@@ -154,16 +170,20 @@ public class CourseContactInfoExtractor {
             return "";
         }
 
+        String lineBreakToken = "__CONTACT_LINE_BREAK__";
         String withBreaks = htmlContent
-                .replaceAll("(?i)<br\\s*/?>", "\n")
-                .replaceAll("(?i)</p>", "\n")
-                .replaceAll("(?i)</div>", "\n")
-                .replaceAll("(?i)</li>", "\n");
+                .replaceAll("(?i)<br\\s*/?>", lineBreakToken)
+                .replaceAll("(?i)</p>", lineBreakToken)
+                .replaceAll("(?i)</div>", lineBreakToken)
+                .replaceAll("(?i)</li>", lineBreakToken);
 
         String withoutTags = withBreaks.replaceAll("<[^>]+>", " ");
         return HtmlUtils.htmlUnescape(withoutTags)
                 .replace('\u00A0', ' ')
+                .replaceAll("\\R+", " ")
+                .replace(lineBreakToken, "\n")
                 .replaceAll("[ \\t]+", " ")
+                .replaceAll(" *\\n *", "\n")
                 .replaceAll("\\n{3,}", "\n\n")
                 .trim();
     }
@@ -199,22 +219,23 @@ public class CourseContactInfoExtractor {
 
     private String extractName(String text) {
         Matcher matcher = NAME_AFTER_LABEL_PATTERN.matcher(text);
-        if (matcher.find()) {
-            String candidate = matcher.group(2).trim();
-            return isLikelyPersonName(candidate) ? candidate : null;
+        if (!matcher.find()) {
+            return null;
         }
-        return null;
+
+        String candidate = cleanDetectedName(matcher.group(2));
+        return isLikelyPersonName(candidate) ? candidate : null;
     }
 
     private PreferredContactPolicy detectPreferredContactPolicy(List<String> lines) {
         for (String line : lines) {
             String lowerLine = line.toLowerCase(Locale.ROOT);
-            if (containsAny(lowerLine, PIAZZA_CONTACT_PHRASES.toArray(String[]::new))
+            if (isExplicitDiscussionBoardPreference(lowerLine, "piazza", PIAZZA_CONTACT_PHRASES)
                     || containsAny(lowerLine, "use piazza", "via piazza")) {
                 return new PreferredContactPolicy("piazza", line);
             }
 
-            if (containsAny(lowerLine, ED_CONTACT_PHRASES.toArray(String[]::new))
+            if (isExplicitDiscussionBoardPreference(lowerLine, "ed", ED_CONTACT_PHRASES)
                     || containsAny(lowerLine, "edstem", "ed stem", "ed forum", "use ed")) {
                 return new PreferredContactPolicy("ed_discussion", line);
             }
@@ -239,6 +260,146 @@ public class CourseContactInfoExtractor {
         return new PreferredContactPolicy(null, null);
     }
 
+    private List<CourseContactPerson> extractContacts(String text) {
+        List<CourseContactPerson> contacts = new ArrayList<>(extractContactsWithAttachedEmails(text));
+        if (!contacts.isEmpty()) {
+            return normalizeContacts(contacts);
+        }
+
+        List<String> names = extractNamesAfterLabel(text);
+        List<String> emails = extractEmails(text);
+        if (!names.isEmpty() || !emails.isEmpty()) {
+            int maxSize = Math.max(names.size(), emails.size());
+            for (int index = 0; index < maxSize; index++) {
+                String name = index < names.size() ? names.get(index) : null;
+                String email = index < emails.size() ? emails.get(index) : null;
+                contacts.add(new CourseContactPerson(name, email));
+            }
+            return normalizeContacts(contacts);
+        }
+
+        String extractedName = extractName(text);
+        if (extractedName != null) {
+            return List.of(new CourseContactPerson(extractedName, null));
+        }
+
+        return List.of();
+    }
+
+    private List<CourseContactPerson> extractContactsWithAttachedEmails(String text) {
+        List<CourseContactPerson> contacts = new ArrayList<>();
+        collectAttachedEmailContacts(text, NAME_WITH_PARENTHESES_EMAIL_PATTERN, contacts);
+        collectAttachedEmailContacts(text, NAME_WITH_ANGLE_EMAIL_PATTERN, contacts);
+        collectAttachedEmailContacts(text, NAME_WITH_SEPARATOR_EMAIL_PATTERN, contacts);
+        return contacts;
+    }
+
+    private void collectAttachedEmailContacts(
+            String text,
+            Pattern pattern,
+            List<CourseContactPerson> contacts
+    ) {
+        Matcher matcher = pattern.matcher(text);
+        while (matcher.find()) {
+            String name = cleanDetectedName(matcher.group(1));
+            String email = normalize(matcher.group(2));
+            if (!isLikelyPersonName(name)) {
+                continue;
+            }
+            contacts.add(new CourseContactPerson(name, email));
+        }
+    }
+
+    private List<String> extractNamesAfterLabel(String text) {
+        Matcher matcher = LABELLED_CONTACT_SEGMENT_PATTERN.matcher(text);
+        if (!matcher.find()) {
+            return List.of();
+        }
+
+        List<String> names = new ArrayList<>();
+        Matcher nameMatcher = PERSON_NAME_PATTERN.matcher(matcher.group(2));
+        while (nameMatcher.find()) {
+            String candidate = cleanDetectedName(nameMatcher.group(1));
+            if (isLikelyPersonName(candidate)) {
+                names.add(candidate);
+            }
+        }
+        return names;
+    }
+
+    private List<String> extractEmails(String text) {
+        List<String> emails = new ArrayList<>();
+        Matcher matcher = EMAIL_PATTERN.matcher(text);
+        while (matcher.find()) {
+            emails.add(normalize(matcher.group()));
+        }
+        return emails;
+    }
+
+    private void mergeContacts(List<CourseContactPerson> currentContacts, List<CourseContactPerson> newContacts) {
+        if (newContacts == null || newContacts.isEmpty()) {
+            return;
+        }
+        currentContacts.addAll(newContacts);
+    }
+
+    private List<CourseContactPerson> normalizeContacts(List<CourseContactPerson> contacts) {
+        List<CourseContactPerson> normalized = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (CourseContactPerson contact : contacts) {
+            if (contact == null) {
+                continue;
+            }
+
+            String name = cleanDetectedName(contact.name());
+            String email = normalize(contact.email());
+            if (name == null && email == null) {
+                continue;
+            }
+
+            String dedupeKey = (name == null ? "" : name.toLowerCase(Locale.ROOT))
+                    + "|"
+                    + (email == null ? "" : email.toLowerCase(Locale.ROOT));
+            if (!seen.add(dedupeKey)) {
+                continue;
+            }
+            normalized.add(new CourseContactPerson(name, email));
+        }
+        return normalized;
+    }
+
+    private boolean isExplicitDiscussionBoardPreference(
+            String lowerLine,
+            String platformKeyword,
+            List<String> directPhrases
+    ) {
+        if (containsAny(lowerLine, directPhrases.toArray(String[]::new))) {
+            return true;
+        }
+
+        if (!lowerLine.contains(platformKeyword)) {
+            return false;
+        }
+
+        boolean directsQuestionsToPlatform = containsAny(
+                lowerLine,
+                "post",
+                "ask",
+                "use",
+                "via " + platformKeyword,
+                "on " + platformKeyword
+        );
+        boolean describesQuestionFlow = containsAny(
+                lowerLine,
+                "question",
+                "questions",
+                "before emailing",
+                "instead of emailing",
+                "rather than emailing"
+        );
+        return directsQuestionsToPlatform && describesQuestionFlow;
+    }
+
     private boolean containsAny(String text, String... terms) {
         for (String term : terms) {
             if (text.contains(term)) {
@@ -246,10 +407,6 @@ public class CourseContactInfoExtractor {
             }
         }
         return false;
-    }
-
-    private String firstNonBlank(String currentValue, String newValue) {
-        return currentValue != null && !currentValue.isBlank() ? currentValue : newValue;
     }
 
     private String normalize(String value) {
@@ -260,7 +417,21 @@ public class CourseContactInfoExtractor {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
+    private String cleanDetectedName(String value) {
+        String normalized = normalize(value);
+        if (normalized == null) {
+            return null;
+        }
+
+        String cleaned = normalized.replaceFirst("(?i)^(and|or)\\s+", "");
+        cleaned = cleaned.replaceAll("^[-,:\\s]+", "");
+        return normalize(cleaned);
+    }
+
     private boolean isLikelyPersonName(String candidate) {
+        if (candidate == null) {
+            return false;
+        }
         String loweredCandidate = candidate.toLowerCase(Locale.ROOT);
         for (String invalidFragment : INVALID_NAME_FRAGMENTS) {
             if (loweredCandidate.contains(invalidFragment)) {
@@ -268,13 +439,6 @@ public class CourseContactInfoExtractor {
             }
         }
         return true;
-    }
-
-    private List<CourseContactPerson> buildContactList(String name, String email) {
-        if (name == null && email == null) {
-            return List.of();
-        }
-        return List.of(new CourseContactPerson(name, email));
     }
 
     private record PreferredContactPolicy(String method, String note) {

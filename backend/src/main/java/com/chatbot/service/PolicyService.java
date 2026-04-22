@@ -578,9 +578,17 @@ public class PolicyService {
         boolean isExplicit;
         switch (method.toLowerCase(Locale.ROOT)) {
             case "piazza" ->
-                    isExplicit = EXPLICIT_PIAZZA_CONTACT_PHRASES.stream().anyMatch(lowerNote::contains);
+                    isExplicit = mentionsExplicitDiscussionBoardPreference(
+                            lowerNote,
+                            "piazza",
+                            EXPLICIT_PIAZZA_CONTACT_PHRASES
+                    );
             case "ed_discussion" ->
-                    isExplicit = EXPLICIT_ED_CONTACT_PHRASES.stream().anyMatch(lowerNote::contains)
+                    isExplicit = mentionsExplicitDiscussionBoardPreference(
+                            lowerNote,
+                            "ed",
+                            EXPLICIT_ED_CONTACT_PHRASES
+                    )
                             || lowerNote.contains("edstem")
                             || lowerNote.contains("ed stem")
                             || lowerNote.contains("ed forum");
@@ -592,6 +600,47 @@ public class PolicyService {
         }
 
         return isExplicit ? new PreferredContactPolicy(method, note) : new PreferredContactPolicy(null, null);
+    }
+
+    private boolean mentionsExplicitDiscussionBoardPreference(
+            String lowerText,
+            String platformKeyword,
+            List<String> directPhrases
+    ) {
+        if (directPhrases.stream().anyMatch(lowerText::contains)) {
+            return true;
+        }
+
+        if (!lowerText.contains(platformKeyword)) {
+            return false;
+        }
+
+        boolean directsQuestionsToPlatform = containsAny(
+                lowerText,
+                "post",
+                "ask",
+                "use",
+                "via " + platformKeyword,
+                "on " + platformKeyword
+        );
+        boolean describesQuestionFlow = containsAny(
+                lowerText,
+                "question",
+                "questions",
+                "before emailing",
+                "instead of emailing",
+                "rather than emailing"
+        );
+        return directsQuestionsToPlatform && describesQuestionFlow;
+    }
+
+    private boolean containsAny(String text, String... terms) {
+        for (String term : terms) {
+            if (text.contains(term)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<CourseContactPerson> normalizeContacts(List<CourseContactPerson> contacts) {

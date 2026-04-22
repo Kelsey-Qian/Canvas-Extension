@@ -51,9 +51,11 @@ class CourseContactInfoExtractorTest {
         CourseContactExtractionResult result = extractor.extract(List.of(syllabus));
 
         assertEquals(0, result.tas().size());
-        assertEquals(1, result.instructors().size());
+        assertEquals(2, result.instructors().size());
         assertEquals("Scott Swanson", result.instructors().get(0).name());
         assertEquals("scott.swanson@wisc.edu", result.instructors().get(0).email());
+        assertEquals("Mouna Kacem", result.instructors().get(1).name());
+        assertEquals("ayaribenhadj@wisc.edu", result.instructors().get(1).email());
         assertNull(result.preferredContactMethod());
         assertNull(result.preferredContactNotes());
     }
