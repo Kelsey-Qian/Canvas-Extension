@@ -16,11 +16,11 @@ const DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
 function updateProgressBar() {
   const total = document.querySelectorAll('#custom-canvas-todo input[type="checkbox"]').length;
   const completed = document.querySelectorAll('#custom-canvas-todo input[type="checkbox"]:checked').length;
-  
+
   const fill = document.getElementById("canvas-todo-progress-fill");
   const text = document.getElementById("canvas-todo-progress-text");
   const percentText = document.getElementById("canvas-todo-progress-percent");
-  
+
   if (fill && text) {
     const percentage = total === 0 ? 0 : Math.round((completed / total) * 100);
     fill.style.width = `${percentage}%`; // Still inline because it's a dynamic calculation
@@ -40,10 +40,10 @@ function createAssignmentItem(item) {
   const textContainer = document.createElement("div");
   textContainer.classList.add("canvas-exten-todo-text-container");
 
-  const itemTitle = document.createElement("a"); 
+  const itemTitle = document.createElement("a");
   itemTitle.classList.add("canvas-exten-todo-item-title");
   itemTitle.textContent = item.title;
-  
+
   itemTitle.href = item.url || "#";
 
   const metaContainer = document.createElement("div");
@@ -51,7 +51,7 @@ function createAssignmentItem(item) {
 
   const itemCourse = document.createElement("div");
   itemCourse.classList.add("canvas-exten-todo-item-course");
-  itemCourse.textContent = item.course; 
+  itemCourse.textContent = item.course;
 
   const itemDue = document.createElement("div");
   itemDue.classList.add("canvas-exten-todo-item-due");
@@ -164,7 +164,9 @@ function createDaySection(title, items) {
   const ul = document.createElement("ul");
   ul.classList.add("canvas-exten-todo-list");
 
-  items.forEach(item => ul.appendChild(createAssignmentItem(item)));
+  items.forEach(item => {
+    ul.appendChild(createAssignmentItem(item));
+  });
 
   section.append(header, ul);
   return section;
@@ -237,5 +239,5 @@ function renderNewTaskInSidebar(item) {
  * exporting javascript functions for testing
  */
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {createAssignmentItem};
+  module.exports = { createAssignmentItem };
 }
