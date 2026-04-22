@@ -38,6 +38,26 @@
    * when the backend is slow to respond or temporarily unavailable.
    */
   const REQUEST_TIMEOUT_MS = 8000;
+  const IMMEDIATE_REMINDER_OFFSET_MINUTES = -1;
+  const REMINDER_SETTINGS_STORAGE_KEYS = {
+    mode: "ylim76ReminderMode",
+    customHours: "ylim76ReminderCustomHours",
+    customMinutes: "ylim76ReminderCustomMinutes",
+    dueWindowDays: "ylim76ReminderDueWindowDays",
+  };
+  const DEFAULT_DUE_WINDOW_DAYS = 0;
+  const ONBOARDING_OVERLAY_ID = "canvas-extension-onboarding-overlay";
+  const ONBOARDING_STATUS_ID = "ce-onboard-status";
+  const ONBOARDING_SUBMIT_ID = "ce-onboard-submit";
+  const ONBOARDING_TOKEN_ID = "ce-onboard-token";
+  const ONBOARDING_INTERVAL_ID = "ce-onboard-interval";
+  const ONBOARDING_DONE_KEY = "canvasExtensionOnboardingDone";
+  const ONBOARDING_TOGGLE_ID = "ylim76-onboard-reminders-enabled";
+  const ONBOARDING_TOGGLE_SECTION_ID = "ylim76-onboard-reminder-toggle-section";
+  const ONBOARDING_CUSTOM_ROW_ID = "ylim76-onboard-custom-offset-row";
+  const ONBOARDING_CUSTOM_HOURS_ID = "ylim76-onboard-custom-hours";
+  const ONBOARDING_CUSTOM_MINUTES_ID = "ylim76-onboard-custom-minutes";
+  const ONBOARDING_DUE_WINDOW_ID = "ylim76-onboard-due-window-days";
 
   /**
    * Handle returned by setInterval so the polling loop can be cancelled.
@@ -46,6 +66,7 @@
    * @type {number|null}
    */
   let pollingTimer = null;
+  let onboardingObserver = null;
 
   // ---------------------------------------------------------------------------
   // Network helpers
@@ -283,8 +304,7 @@
    *
    * @returns {Promise<Record<string, string>>} Resolves with request headers.
    */
-  async function buildReminderRequestHeaders() {
-    const canvasToken = await getCanvasToken();
+  function buildReminderHeadersFromToken(canvasToken) {
     if (!canvasToken) {
       return {};
     }
@@ -292,6 +312,11 @@
     return {
       "X-Canvas-Token": canvasToken,
     };
+  }
+
+  async function buildReminderRequestHeaders() {
+    const canvasToken = await getCanvasToken();
+    return buildReminderHeadersFromToken(canvasToken);
   }
 
   /**
@@ -317,6 +342,502 @@
     }
 
     return response.json();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Onboarding helpers
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Writes values into chrome.storage.sync so the onboarding flow can preserve
+   * the shared Canvas token and completion flag without modifying teammate code.
+   *
+   * @param {Object} values - Key/value pairs to persist into synced storage.
+   * @returns {Promise<void>} Resolves once the write finishes.
+   */
+  function setSyncStorage(values) {
+    return new Promise((resolve, reject) => {
+      if (!globalThis.chrome?.storage?.sync?.set) {
+        reject(new Error("chrome.storage.sync.set is unavailable"));
+        return;
+      }
+
+      chrome.storage.sync.set(values, () => {
+        if (chrome.runtime?.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+
+        resolve();
+      });
+    });
+  }
+
+  /**
+   * Reads reminder-specific onboarding and popup state from synced storage.
+   *
+   * @returns {Promise<Object>} Stored reminder UI settings with safe defaults.
+   */
+  function getReminderUiState() {
+    return new Promise((resolve) => {
+      if (!globalThis.chrome?.storage?.sync?.get) {
+        resolve({
+          mode: "custom",
+          customHours: 0,
+          customMinutes: 15,
+          dueWindowDays: DEFAULT_DUE_WINDOW_DAYS,
+        });
+        return;
+      }
+
+      chrome.storage.sync.get(Object.values(REMINDER_SETTINGS_STORAGE_KEYS), (result) => {
+        resolve({
+          mode: typeof result[REMINDER_SETTINGS_STORAGE_KEYS.mode] === "string"
+            ? result[REMINDER_SETTINGS_STORAGE_KEYS.mode]
+            : "custom",
+          customHours: Number.isFinite(Number(result[REMINDER_SETTINGS_STORAGE_KEYS.customHours]))
+            ? Number(result[REMINDER_SETTINGS_STORAGE_KEYS.customHours])
+            : 0,
+          customMinutes: Number.isFinite(Number(result[REMINDER_SETTINGS_STORAGE_KEYS.customMinutes]))
+            ? Number(result[REMINDER_SETTINGS_STORAGE_KEYS.customMinutes])
+            : 15,
+          dueWindowDays: Number.isFinite(Number(result[REMINDER_SETTINGS_STORAGE_KEYS.dueWindowDays]))
+            ? Number(result[REMINDER_SETTINGS_STORAGE_KEYS.dueWindowDays])
+            : DEFAULT_DUE_WINDOW_DAYS,
+        });
+      });
+    });
+  }
+
+  /**
+   * Persists reminder-specific onboarding state without modifying teammate keys.
+   *
+   * @param {Object} state - Reminder UI settings to save.
+   * @returns {Promise<void>} Resolves once the settings are written.
+   */
+  async function setReminderUiState(state) {
+    await setSyncStorage({
+      [REMINDER_SETTINGS_STORAGE_KEYS.mode]: state.mode,
+      [REMINDER_SETTINGS_STORAGE_KEYS.customHours]: state.customHours,
+      [REMINDER_SETTINGS_STORAGE_KEYS.customMinutes]: state.customMinutes,
+      [REMINDER_SETTINGS_STORAGE_KEYS.dueWindowDays]: state.dueWindowDays,
+    });
+  }
+
+  /**
+   * Saves the onboarding-selected reminder interval using the same reminder rule
+   * endpoints as the popup settings screen, but with the freshly entered token.
+   *
+   * @param {number} offsetMinutes - Reminder lead time selected in onboarding.
+   * @param {string} canvasToken - Canvas token entered into the onboarding form.
+   * @returns {Promise<void>} Resolves after the rule update request completes.
+   */
+  async function saveOnboardingReminderInterval(offsetMinutes, canvasToken) {
+    const headers = buildReminderHeadersFromToken(canvasToken);
+    const ruleResponse = await fetchWithTimeout(
+      `${REMINDER_API_BASE_URL}/api/reminders/rules`,
+      { headers }
+    );
+    if (!ruleResponse.ok) {
+      throw new Error(`Rule lookup failed with HTTP ${ruleResponse.status}`);
+    }
+
+    const rule = await ruleResponse.json();
+    if (!rule?.id) {
+      throw new Error("Reminder rule id missing from onboarding lookup");
+    }
+
+    const updateResponse = await fetchWithTimeout(
+      `${REMINDER_API_BASE_URL}/api/reminders/rules/${rule.id}`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...headers,
+        },
+        body: JSON.stringify({ offsetMinutes }),
+      }
+    );
+    if (!updateResponse.ok) {
+      throw new Error(`Rule update failed with HTTP ${updateResponse.status}`);
+    }
+  }
+
+  /**
+   * Maps the onboarding on/off toggle onto both reminder preference flags so a
+   * single first-run control fully enables or disables reminder behavior.
+   *
+   * @param {boolean} remindersEnabled - Desired first-run reminder state.
+   * @returns {Promise<void>} Resolves after the preference PATCH succeeds.
+   */
+  async function saveOnboardingReminderPreferences(remindersEnabled) {
+    if (!globalThis.canvasExtPreferences) {
+      throw new Error("canvasExtPreferences is unavailable");
+    }
+
+    await globalThis.canvasExtPreferences.getPreferences();
+    const savedPreferences = await globalThis.canvasExtPreferences.updatePreferences({
+      remindersEnabled,
+      popupRemindersEnabled: remindersEnabled,
+    });
+
+    if (
+      savedPreferences.remindersEnabled !== remindersEnabled ||
+      savedPreferences.popupRemindersEnabled !== remindersEnabled
+    ) {
+      throw new Error("Reminder onboarding preference update did not persist");
+    }
+  }
+
+  /**
+   * Inserts a namespaced reminder toggle into the teammate-owned onboarding
+   * modal without rewriting that modal's markup or flow.
+   *
+   * @param {HTMLElement} overlay - Existing onboarding overlay element.
+   * @returns {HTMLInputElement|null} The injected checkbox, or null on failure.
+   */
+  function injectOnboardingReminderToggle(overlay) {
+    if (!overlay || overlay.querySelector(`#${ONBOARDING_TOGGLE_ID}`)) {
+      return overlay?.querySelector(`#${ONBOARDING_TOGGLE_ID}`) || null;
+    }
+
+    const status = overlay.querySelector(`#${ONBOARDING_STATUS_ID}`);
+    if (!status || !status.parentElement) {
+      return null;
+    }
+
+    const section = document.createElement("label");
+    section.id = ONBOARDING_TOGGLE_SECTION_ID;
+    section.style.display = "flex";
+    section.style.alignItems = "center";
+    section.style.gap = "8px";
+    section.style.marginBottom = "12px";
+    section.style.fontSize = "14px";
+    section.style.fontWeight = "600";
+
+    const checkbox = document.createElement("input");
+    checkbox.id = ONBOARDING_TOGGLE_ID;
+    checkbox.type = "checkbox";
+    checkbox.checked = true;
+
+    const text = document.createElement("span");
+    text.textContent = "Turn on reminder banner";
+
+    section.append(checkbox, text);
+    status.parentElement.insertBefore(section, status);
+    return checkbox;
+  }
+
+  /**
+   * ylim76: extends the teammate-owned onboarding interval selector with an
+   * "Immediately" option so demo users can force a reminder banner right away.
+   *
+   * @param {HTMLElement} overlay - Existing onboarding overlay element.
+   * @returns {void}
+   */
+  function injectOnboardingImmediateOption(overlay) {
+    const intervalSelect = overlay?.querySelector(`#${ONBOARDING_INTERVAL_ID}`);
+    if (!intervalSelect) {
+      return;
+    }
+
+    intervalSelect.innerHTML = "";
+
+    const immediateOption = document.createElement("option");
+    immediateOption.value = "immediate";
+    immediateOption.textContent = "Immediately";
+
+    const customOption = document.createElement("option");
+    customOption.value = "custom";
+    customOption.textContent = "Custom";
+
+    intervalSelect.append(immediateOption, customOption);
+  }
+
+  /**
+   * Adds custom timing fields and a due-window input to the teammate-owned
+   * onboarding modal so users can fully configure reminder scope.
+   *
+   * @param {HTMLElement} overlay - Existing onboarding overlay element.
+   * @returns {Object} References to the injected onboarding controls.
+   */
+  function ensureOnboardingReminderControls(overlay) {
+    const intervalSelect = overlay?.querySelector(`#${ONBOARDING_INTERVAL_ID}`);
+    const status = overlay?.querySelector(`#${ONBOARDING_STATUS_ID}`);
+    if (!intervalSelect || !status || !status.parentElement) {
+      return {};
+    }
+
+    let customRow = overlay.querySelector(`#${ONBOARDING_CUSTOM_ROW_ID}`);
+    if (!customRow) {
+      customRow = document.createElement("div");
+      customRow.id = ONBOARDING_CUSTOM_ROW_ID;
+      customRow.style.display = "grid";
+      customRow.style.gridTemplateColumns = "1fr 1fr";
+      customRow.style.gap = "8px";
+      customRow.style.marginBottom = "12px";
+
+      // ylim76: onboarding gets its own custom offset controls so demo users
+      // can define arbitrary lead times without touching teammate markup.
+      const customHoursField = document.createElement("label");
+      customHoursField.htmlFor = ONBOARDING_CUSTOM_HOURS_ID;
+      customHoursField.textContent = "Hours";
+      customHoursField.style.display = "block";
+      customHoursField.style.fontSize = "13px";
+      customHoursField.style.fontWeight = "600";
+
+      const customHours = document.createElement("input");
+      customHours.id = ONBOARDING_CUSTOM_HOURS_ID;
+      customHours.type = "number";
+      customHours.min = "0";
+      customHours.step = "1";
+      customHours.placeholder = "Hours";
+      customHours.style.width = "100%";
+      customHours.style.boxSizing = "border-box";
+      customHours.style.padding = "8px";
+      customHours.style.marginTop = "4px";
+
+      const customMinutesField = document.createElement("label");
+      customMinutesField.htmlFor = ONBOARDING_CUSTOM_MINUTES_ID;
+      customMinutesField.textContent = "Minutes";
+      customMinutesField.style.display = "block";
+      customMinutesField.style.fontSize = "13px";
+      customMinutesField.style.fontWeight = "600";
+
+      const customMinutes = document.createElement("input");
+      customMinutes.id = ONBOARDING_CUSTOM_MINUTES_ID;
+      customMinutes.type = "number";
+      customMinutes.min = "0";
+      customMinutes.max = "59";
+      customMinutes.step = "1";
+      customMinutes.placeholder = "Minutes";
+      customMinutes.style.width = "100%";
+      customMinutes.style.boxSizing = "border-box";
+      customMinutes.style.padding = "8px";
+      customMinutes.style.marginTop = "4px";
+
+      customHoursField.appendChild(customHours);
+      customMinutesField.appendChild(customMinutes);
+      customRow.append(customHoursField, customMinutesField);
+      intervalSelect.insertAdjacentElement("afterend", customRow);
+    }
+
+    let dueWindowInput = overlay.querySelector(`#${ONBOARDING_DUE_WINDOW_ID}`);
+    if (!dueWindowInput) {
+      const dueWindowLabel = document.createElement("label");
+      dueWindowLabel.htmlFor = ONBOARDING_DUE_WINDOW_ID;
+      dueWindowLabel.textContent = "Only show tasks due within (days):";
+      dueWindowLabel.style.display = "block";
+      dueWindowLabel.style.fontSize = "13px";
+      dueWindowLabel.style.fontWeight = "600";
+      dueWindowLabel.style.marginBottom = "4px";
+
+      dueWindowInput = document.createElement("input");
+      dueWindowInput.id = ONBOARDING_DUE_WINDOW_ID;
+      dueWindowInput.type = "number";
+      dueWindowInput.min = "0";
+      dueWindowInput.step = "1";
+      dueWindowInput.style.width = "100%";
+      dueWindowInput.style.boxSizing = "border-box";
+      dueWindowInput.style.padding = "8px";
+      dueWindowInput.style.marginBottom = "12px";
+
+      customRow.insertAdjacentElement("afterend", dueWindowLabel);
+      dueWindowLabel.insertAdjacentElement("afterend", dueWindowInput);
+    }
+
+    return {
+      intervalSelect,
+      customRow,
+      customHoursInput: overlay.querySelector(`#${ONBOARDING_CUSTOM_HOURS_ID}`),
+      customMinutesInput: overlay.querySelector(`#${ONBOARDING_CUSTOM_MINUTES_ID}`),
+      dueWindowInput,
+    };
+  }
+
+  /**
+   * Computes the backend reminder offset from the onboarding controls.
+   *
+   * @param {HTMLSelectElement} intervalSelect - Mode selector.
+   * @param {HTMLInputElement} customHoursInput - Hours field for custom mode.
+   * @param {HTMLInputElement} customMinutesInput - Minutes field for custom mode.
+   * @returns {number} Backend-ready offset in minutes.
+   */
+  function getOnboardingOffsetMinutes(intervalSelect, customHoursInput, customMinutesInput) {
+    if (intervalSelect.value === "immediate") {
+      return IMMEDIATE_REMINDER_OFFSET_MINUTES;
+    }
+
+    const hours = Math.max(0, Number(customHoursInput.value || 0));
+    const minutes = Math.max(0, Number(customMinutesInput.value || 0));
+    return (hours * 60) + minutes;
+  }
+
+  /**
+   * Keeps custom onboarding inputs visible only when the user selects custom mode.
+   *
+   * @param {HTMLSelectElement} intervalSelect - Mode selector.
+   * @param {HTMLElement} customRow - Custom offset input container.
+   */
+  function updateOnboardingCustomVisibility(intervalSelect, customRow) {
+    if (!intervalSelect || !customRow) {
+      return;
+    }
+
+    customRow.style.display = intervalSelect.value === "custom" ? "grid" : "none";
+  }
+
+  /**
+   * Loads the saved preference state into the injected onboarding toggle so the
+   * first-run UI reflects whatever reminder settings already exist server-side.
+   *
+   * @param {HTMLInputElement} toggle - Injected onboarding checkbox.
+   * @returns {Promise<void>} Resolves once the initial checked state is applied.
+   */
+  async function hydrateOnboardingReminderToggle(toggle) {
+    if (!toggle || !globalThis.canvasExtPreferences) {
+      return;
+    }
+
+    const preferences = await globalThis.canvasExtPreferences.getPreferences();
+    toggle.checked = preferences.remindersEnabled && preferences.popupRemindersEnabled;
+  }
+
+  /**
+   * Reimplements the teammate-owned onboarding submit flow in capture phase so
+   * the additional reminder toggle is saved atomically before the page reloads.
+   *
+   * @param {MouseEvent} event - Submit button click event.
+   * @returns {Promise<void>} Resolves once the onboarding save flow finishes.
+   */
+  async function handleOnboardingSubmit(event) {
+    const overlay = event.currentTarget.closest(`#${ONBOARDING_OVERLAY_ID}`);
+    if (!overlay) {
+      return;
+    }
+
+    const tokenInput = overlay.querySelector(`#${ONBOARDING_TOKEN_ID}`);
+    const intervalSelect = overlay.querySelector(`#${ONBOARDING_INTERVAL_ID}`);
+    const status = overlay.querySelector(`#${ONBOARDING_STATUS_ID}`);
+    const submit = overlay.querySelector(`#${ONBOARDING_SUBMIT_ID}`);
+    const toggle = overlay.querySelector(`#${ONBOARDING_TOGGLE_ID}`);
+    const customHoursInput = overlay.querySelector(`#${ONBOARDING_CUSTOM_HOURS_ID}`);
+    const customMinutesInput = overlay.querySelector(`#${ONBOARDING_CUSTOM_MINUTES_ID}`);
+    const dueWindowInput = overlay.querySelector(`#${ONBOARDING_DUE_WINDOW_ID}`);
+    if (!tokenInput || !intervalSelect || !status || !submit || !toggle) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
+    const canvasToken = tokenInput.value.trim();
+    if (!canvasToken) {
+      status.textContent = "Please enter your Canvas API token.";
+      tokenInput.focus();
+      return;
+    }
+
+    submit.disabled = true;
+    submit.textContent = "Saving...";
+    status.textContent = "";
+
+    try {
+      const offsetMinutes = getOnboardingOffsetMinutes(intervalSelect, customHoursInput, customMinutesInput);
+      const dueWindowDays = Math.max(0, Number(dueWindowInput?.value || DEFAULT_DUE_WINDOW_DAYS));
+      await setSyncStorage({ canvasToken });
+      await saveOnboardingReminderInterval(offsetMinutes, canvasToken);
+      await saveOnboardingReminderPreferences(toggle.checked);
+      await setReminderUiState({
+        mode: intervalSelect.value,
+        customHours: Math.max(0, Number(customHoursInput?.value || 0)),
+        customMinutes: Math.max(0, Number(customMinutesInput?.value || 0)),
+        dueWindowDays,
+      });
+      await setSyncStorage({ [ONBOARDING_DONE_KEY]: true });
+      window.location.reload();
+    } catch (error) {
+      console.log("Reminder onboarding save failed.", error);
+      status.textContent = "Could not save setup. Please try again.";
+      submit.disabled = false;
+      submit.textContent = "Get Started";
+    }
+  }
+
+  /**
+   * Attaches the reminder toggle enhancement to a teammate-owned onboarding
+   * overlay once it appears in the DOM.
+   *
+   * @param {HTMLElement} overlay - Existing onboarding overlay element.
+   * @returns {void}
+   */
+  function enhanceOnboardingOverlay(overlay) {
+    if (!overlay || overlay.dataset.ylim76ReminderEnhanced === "true") {
+      return;
+    }
+
+    const toggle = injectOnboardingReminderToggle(overlay);
+    const submit = overlay.querySelector(`#${ONBOARDING_SUBMIT_ID}`);
+    const {
+      intervalSelect,
+      customRow,
+      customHoursInput,
+      customMinutesInput,
+      dueWindowInput,
+    } = ensureOnboardingReminderControls(overlay);
+    if (!toggle || !submit || !intervalSelect || !customRow || !customHoursInput || !customMinutesInput || !dueWindowInput) {
+      return;
+    }
+
+    injectOnboardingImmediateOption(overlay);
+    overlay.dataset.ylim76ReminderEnhanced = "true";
+    intervalSelect.addEventListener("change", () => {
+      updateOnboardingCustomVisibility(intervalSelect, customRow);
+    });
+    submit.addEventListener("click", handleOnboardingSubmit, true);
+    Promise.all([
+      hydrateOnboardingReminderToggle(toggle),
+      getReminderUiState(),
+    ]).then(([, uiState]) => {
+      intervalSelect.value = uiState.mode === "immediate" ? "immediate" : "custom";
+      customHoursInput.value = String(uiState.customHours);
+      customMinutesInput.value = String(uiState.customMinutes);
+      dueWindowInput.value = String(uiState.dueWindowDays);
+      updateOnboardingCustomVisibility(intervalSelect, customRow);
+    }).catch((error) => {
+      console.log("Reminder onboarding controls hydrate failed.", error);
+    });
+  }
+
+  /**
+   * Watches the DOM for the teammate-owned onboarding overlay so the reminder
+   * toggle can be injected without modifying that file's modal template.
+   */
+  function startOnboardingEnhancer() {
+    enhanceOnboardingOverlay(document.getElementById(ONBOARDING_OVERLAY_ID));
+
+    if (onboardingObserver || !document.body) {
+      return;
+    }
+
+    onboardingObserver = new MutationObserver(() => {
+      enhanceOnboardingOverlay(document.getElementById(ONBOARDING_OVERLAY_ID));
+    });
+    onboardingObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
+  }
+
+  /**
+   * Tears down the onboarding observer so tests can clean up DOM mutations
+   * without leaving a live MutationObserver attached between module loads.
+   */
+  function stopOnboardingEnhancer() {
+    if (onboardingObserver) {
+      onboardingObserver.disconnect();
+      onboardingObserver = null;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -455,7 +976,10 @@
     }
 
     try {
-      const reminders = await getReminderData();
+      const reminders = filterRemindersByDueWindow(
+        await getReminderData(),
+        (await getReminderUiState()).dueWindowDays
+      );
 
       if (!Array.isArray(reminders) || reminders.length === 0) {
         // No active reminders — clear any stale banner left from a previous load.
@@ -470,6 +994,36 @@
       console.log("Reminder banner load skipped.", error);
       removeBanner();
     }
+  }
+
+  /**
+   * Filters reminders to only those due within the configured day window.
+   *
+   * A value of 0 means "due today" because the cutoff is the end of the
+   * current local day rather than the current timestamp.
+   *
+   * @param {Object[]} reminders - Active reminder payloads from the backend.
+   * @param {number} dueWindowDays - Number of days ahead to allow.
+   * @returns {Object[]} Filtered reminder list.
+   */
+  function filterRemindersByDueWindow(reminders, dueWindowDays) {
+    if (!Array.isArray(reminders)) {
+      return [];
+    }
+
+    const normalizedWindow = Math.max(0, Number(dueWindowDays || 0));
+    const cutoff = new Date();
+    cutoff.setHours(23, 59, 59, 999);
+    cutoff.setDate(cutoff.getDate() + normalizedWindow);
+
+    return reminders.filter((reminder) => {
+      if (!reminder?.dueAt) {
+        return false;
+      }
+
+      const dueDate = new Date(reminder.dueAt);
+      return !Number.isNaN(dueDate.getTime()) && dueDate <= cutoff;
+    });
   }
 
   /**
@@ -537,6 +1091,7 @@
     if (globalThis.canvasExtPreferences) {
       await globalThis.canvasExtPreferences.getPreferences();
     }
+    startOnboardingEnhancer();
     loadReminderBanner();
     startPolling();
   }
@@ -553,9 +1108,16 @@
    * module object is not defined, so the content script is unaffected.
    */
   if (typeof module !== 'undefined' && module.exports) {
+    globalThis.__ylim76StopOnboardingEnhancer = stopOnboardingEnhancer;
     module.exports = {
+      enhanceOnboardingOverlay,
+      filterRemindersByDueWindow,
       parseTime,
+      saveOnboardingReminderPreferences,
       selectReminder,
+      setSyncStorage,
+      saveOnboardingReminderInterval,
+      stopOnboardingEnhancer,
       formatDateTime
     };
   }
