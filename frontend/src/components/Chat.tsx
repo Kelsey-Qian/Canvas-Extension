@@ -9,6 +9,12 @@ interface ParsedEmailDraft {
   body: string;
 }
 
+interface ParsedEmailRecipient {
+  name: string;
+  email: string;
+  role: string;
+}
+
 interface EmailDraftComposer extends ParsedEmailDraft {
   to: string;
   sourceMessageId: number;
@@ -17,6 +23,8 @@ interface EmailDraftComposer extends ParsedEmailDraft {
 type ComposeTarget = 'gmail' | 'outlook';
 
 const EMAIL_DRAFT_PATTERN = /EMAIL_DRAFT\s*Subject:\s*(.+?)\s*Body:\s*([\s\S]*?)\s*END_EMAIL_DRAFT/s;
+const EMAIL_RECIPIENT_PATTERN =
+  /EMAIL_RECIPIENT\s*Name:\s*(.*?)\s*Email:\s*(.*?)\s*Role:\s*(.*?)\s*END_EMAIL_RECIPIENT/s;
 const PAGE_CONTEXT_MAX_AGE_MS = 15_000;
 const PAGE_CONTEXT_REQUEST_TIMEOUT_MS = 1_500;
 const CONTACT_NAME_STOP_WORDS = new Set([
@@ -54,6 +62,24 @@ function parseEmailDraft(content: string): ParsedEmailDraft | null {
   }
 
   return { subject, body };
+}
+
+function parseEmailRecipient(content: string): ParsedEmailRecipient | null {
+  const match = content.match(EMAIL_RECIPIENT_PATTERN);
+
+  if (!match) {
+    return null;
+  }
+
+  const name = match[1].trim();
+  const email = match[2].trim();
+  const role = match[3].trim();
+
+  if (!email) {
+    return null;
+  }
+
+  return { name, email, role };
 }
 
 function parseCanvasCourseId(url: string | null | undefined): number | null {
@@ -515,25 +541,28 @@ export default function Chat() {
   };
 
   const handleOpenDraftComposer = (message: Message) => {
-    const parsedDraft = parseEmailDraft(message.content);
-    if (!parsedDraft) {
-      return;
-    }
+  const parsedDraft = parseEmailDraft(message.content);
+  if (!parsedDraft) {
+    return;
+  }
+  const parsedRecipient = parseEmailRecipient(message.content);
 
-    const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(courseContactInfo);
+  const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(courseContactInfo);
 
-    setDraftComposer({
-      sourceMessageId: message.id,
-      to: inferDraftRecipient(
+  setDraftComposer({
+    sourceMessageId: message.id,
+    to:
+      parsedRecipient?.email ||
+      inferDraftRecipient(
         courseContactInfo,
         messages,
         message,
         parsedDraft,
         fallbackRecipient
       ),
-      subject: parsedDraft.subject,
-      body: parsedDraft.body,
-    });
+    subject: parsedDraft.subject,
+    body: parsedDraft.body,
+  });
     setError(null);
   };
 
