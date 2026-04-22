@@ -43,15 +43,17 @@ function parseUserTasks(userTasks) {
 }
 
 /**
- * Helper to get the Sunday of the week for any given date
+ * Helper to get the Monday of the week for any given date
  */
 function getWeekStart(date) {
   const d = new Date(date);
-  const day = d.getDay();
-  const diff = d.getDate() - day;
-  const sunday = new Date(d.setDate(diff));
-  sunday.setHours(0, 0, 0, 0);
-  return sunday;
+  const day = d.getDay(); // Sunday is 0, Monday is 1, ..., Saturday is 6
+  
+  const diff = d.getDate() - (day === 0 ? 6 : day - 1);
+  
+  const monday = new Date(d.setDate(diff));
+  monday.setHours(0, 0, 0, 0);
+  return monday;
 }
 
 /**

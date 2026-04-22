@@ -160,21 +160,33 @@ function renderWeeklyView() {
 
   contentArea.innerHTML = "";
 
-  // Calculate Date Range for filtering
-  const startOfWeek = new Date();
-  startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay() + (window.currentWeekOffset * 7));
+  // Calculate Date Range (Monday Start)
+  const now = new Date();
+  // Get the Monday of the current actual week
+  const baseMonday = getWeekStart(now);
+
+  // Apply the offset (currentWeekOffset * 7 days)
+  const startOfWeek = new Date(baseMonday);
+  startOfWeek.setDate(baseMonday.getDate() + (window.currentWeekOffset * 7));
   startOfWeek.setHours(0, 0, 0, 0);
 
   const endOfWeek = new Date(startOfWeek);
-  endOfWeek.setDate(endOfWeek.getDate() + 6);
+  endOfWeek.setDate(startOfWeek.getDate() + 6);
   endOfWeek.setHours(23, 59, 59, 999);
 
-  // Update Paging Label
-  weekDisplay.textContent = window.currentWeekOffset === 0 ? "This Week" :
-    `${startOfWeek.toLocaleDateString([], { month: 'short', day: 'numeric' })} - ${endOfWeek.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+  // Update Label
+  if (weekDisplay) {
+    weekDisplay.textContent = window.currentWeekOffset === 0 ? "This Week" :
+      `${startOfWeek.toLocaleDateString([], { month: 'short', day: 'numeric' })} - ${endOfWeek.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+  }
 
-  // Filter assignments to ONLY those in this specific week
-  const thisWeekTasks = window.allAssignments.filter(task => {
+  // Sort ALL assignments globally by due date first
+  const sortedAssignments = [...window.allAssignments].sort(
+    (a, b) => (a.dueDate || 0) - (b.dueDate || 0)
+  );
+
+  // Then filter assignments to ONLY those in this specific week
+  const thisWeekTasks = sortedAssignments.filter(task => {
     if (!task.dueDate) return false;
     const d = new Date(task.dueDate);
     return d >= startOfWeek && d <= endOfWeek;
