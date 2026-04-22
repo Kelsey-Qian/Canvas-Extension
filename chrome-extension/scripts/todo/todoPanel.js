@@ -11,7 +11,7 @@
  *   6. todoPanel.js   ← this file
  */
 
-/* global injectModalStyles, getCanvasToken, fetchTodoAssignments, fetchUserTasks, parseAssignments, parseUserTasks, groupAssignments, openTaskModal, createDaySection, createAssignmentItem, updateProgressBar */
+/* global injectModalStyles, getCanvasToken, fetchTodoAssignments, fetchUserTasks, parseAssignments, parseUserTasks, groupAssignments, getWeekStart, openTaskModal, createDaySection, createAssignmentItem, updateProgressBar */
 
 if (window.top === window.self) {
   window.addEventListener("load", () => {
