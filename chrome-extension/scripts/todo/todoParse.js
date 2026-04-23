@@ -43,27 +43,38 @@ function parseUserTasks(userTasks) {
 }
 
 /**
- * Groups assignments by due date and sort into "Today" and "This Week" categories
+ * Helper to get the Monday of the week for any given date
+ */
+function getWeekStart(date) {
+  const d = new Date(date);
+  const day = d.getDay(); // Sunday is 0, Monday is 1, ..., Saturday is 6
+  
+  const diff = d.getDate() - (day === 0 ? 6 : day - 1);
+  
+  const monday = new Date(d.setDate(diff));
+  monday.setHours(0, 0, 0, 0);
+  return monday;
+}
+
+/**
+ * Groups assignments by day name.
  */
 function groupAssignments(assignments) {
-  const groups = { today: [], week: {} };
-  const now = new Date();
-  const todayStr = now.toDateString();
+  const groups = {};
 
-  const sorted = [...assignments].sort((a, b) => a.dueDate - b.dueDate);
+  // Sort assignments by time within the day
+  const sorted = [...assignments].sort((a, b) => (a.dueDate || 0) - (b.dueDate || 0));
 
   sorted.forEach(item => {
     if (!item.dueDate) return;
-    const dateStr = item.dueDate.toDateString();
-    
-    if (dateStr === todayStr) {
-      groups.today.push(item);
-    } else {
-      const dayName = item.dueDate.toLocaleDateString('en-US', { weekday: 'long' });
-      if (!groups.week[dayName]) groups.week[dayName] = [];
-      groups.week[dayName].push(item);
+    const dayName = item.dueDate.toLocaleDateString('en-US', { weekday: 'long' });
+
+    if (!groups[dayName]) {
+      groups[dayName] = [];
     }
+    groups[dayName].push(item);
   });
+
   return groups;
 }
 
@@ -72,5 +83,5 @@ function groupAssignments(assignments) {
  * exporting javascript functions for testing
  */
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {parseAssignments};
+  module.exports = { parseAssignments };
 }

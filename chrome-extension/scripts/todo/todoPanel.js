@@ -11,7 +11,7 @@
  *   6. todoPanel.js   ← this file
  */
 
-/* global injectModalStyles, getCanvasToken, fetchTodoAssignments, fetchUserTasks, parseAssignments, parseUserTasks, groupAssignments, openTaskModal, createDaySection, createAssignmentItem, updateProgressBar */
+/* global injectModalStyles, getCanvasToken, fetchTodoAssignments, fetchUserTasks, parseAssignments, parseUserTasks, groupAssignments, getWeekStart, openTaskModal, createDaySection, createAssignmentItem, updateProgressBar */
 
 if (window.top === window.self) {
   window.addEventListener("load", () => {
@@ -21,6 +21,9 @@ if (window.top === window.self) {
 }
 
 let canvasTodoInjected = false;
+
+let currentWeekOffset = 0; // 0 = current week, 1 = next week, etc.
+let allAssignments = [];
 
 /**
  * Fetches Canvas todos and user tasks in parallel, merges them, injects sidebar
@@ -43,8 +46,8 @@ async function loadCanvasTodo() {
     fetchUserTasks()
   ]);
 
-  const canvasAssignments = Array.isArray(todoItems)     ? parseAssignments(todoItems)   : [];
-  const userAssignments   = Array.isArray(userTaskItems) ? parseUserTasks(userTaskItems)  : [];
+  const canvasAssignments = Array.isArray(todoItems) ? parseAssignments(todoItems) : [];
+  const userAssignments = Array.isArray(userTaskItems) ? parseUserTasks(userTaskItems) : [];
   const customUserAssignments = userAssignments.filter(task => task.sourceType === "custom");
   const canvasStatusByUrl = new Map(
     userAssignments
@@ -65,19 +68,21 @@ async function loadCanvasTodo() {
 }
 
 /**
- * Builds and prepends the sidebar widget into Canvas's #right-side column
+ * Builds the sidebar shell and navigation controls
  */
 function injectCustomSidebar(assignments = []) {
   const rightSide = document.getElementById("right-side");
   if (!rightSide || document.getElementById("custom-canvas-todo")) return;
 
-  // Hide native Canvas to-do elements
-  const nativeHeader = rightSide.querySelector('.todo-list-header');
-  const nativeList   = rightSide.querySelector('.right-side-list.to-do-list');
-  if (nativeHeader) nativeHeader.style.display = 'none';
-  if (nativeList)   nativeList.style.display   = 'none';
+  // Store assignments globally so the render function can access them when paging
+  window.allAssignments = assignments;
+  window.currentWeekOffset = 0; // 0 is this week, 1 is next week, etc.
 
-  const groups = groupAssignments(assignments);
+  // Hide native Canvas elements
+  const nativeHeader = rightSide.querySelector('.todo-list-header');
+  const nativeList = rightSide.querySelector('.right-side-list.to-do-list');
+  if (nativeHeader) nativeHeader.style.display = 'none';
+  if (nativeList) nativeList.style.display = 'none';
 
   const prefs = window.canvasExtPreferences
     ? window.canvasExtPreferences.getCachedPreferences()
@@ -86,19 +91,14 @@ function injectCustomSidebar(assignments = []) {
   const customWidget = document.createElement("div");
   customWidget.id = "custom-canvas-todo";
   customWidget.classList.add("canvas-exten-todo-widget");
-  // Apply saved theme as a data attribute so styles can theme off of it.
   customWidget.dataset.theme = prefs.theme;
 
-  // ── Banner ──
+  // ── Banner (Title & Add Btn) ──
   const banner = document.createElement("div");
   banner.classList.add("canvas-exten-todo-banner");
-
   const bannerTitle = document.createElement("span");
   bannerTitle.classList.add("canvas-exten-todo-banner-title");
   bannerTitle.textContent = "To-Do List";
-  // Clicking the title toggles the sidebar collapsed/expanded state and
-  // persists it so the preference survives reloads.
-  bannerTitle.style.cursor = "pointer";
   bannerTitle.addEventListener("click", () => {
     const nextCollapsed = !customWidget.classList.contains("canvas-exten-todo-collapsed");
     applySidebarCollapsed(customWidget, nextCollapsed);
@@ -106,37 +106,127 @@ function injectCustomSidebar(assignments = []) {
       window.canvasExtPreferences.updatePreferences({ sidebarCollapsed: nextCollapsed });
     }
   });
-
   const addBtn = document.createElement("button");
   addBtn.classList.add("canvas-exten-todo-add-btn");
-  addBtn.title = "Add new task";
-  addBtn.setAttribute("aria-label", "Add new task");
   addBtn.textContent = "+";
-  addBtn.addEventListener("click", openTaskModal);  // openTaskModal handles createTaskModal internally
-
+  addBtn.addEventListener("click", openTaskModal);
   banner.append(bannerTitle, addBtn);
   customWidget.appendChild(banner);
 
-  // ── Content area ──
-  const content = document.createElement("div");
-  content.classList.add("canvas-exten-todo-content");
+  // ── Navigation (New Section for Paging) ──
+  const nav = document.createElement("div");
+  nav.className = "canvas-exten-todo-nav";
+  nav.style.display = "flex";
+  nav.style.justifyContent = "space-between";
+  nav.style.padding = "5px 10px";
 
-  if (assignments.length > 0) {
-    content.appendChild(buildProgressBar(assignments.length));
-  }
+  const prevBtn = document.createElement("button");
+  prevBtn.textContent = "←";
+  prevBtn.onclick = () => { window.currentWeekOffset--; renderWeeklyView(); };
 
-  content.appendChild(buildTodayBox(groups.today));
+  const weekDisplay = document.createElement("span");
+  weekDisplay.id = "todo-week-display";
+  weekDisplay.style.fontWeight = "bold";
 
-  const dayOrder = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-  dayOrder.forEach(day => {
-    if (groups.week[day]) content.appendChild(createDaySection(day, groups.week[day]));
-  });
+  const nextBtn = document.createElement("button");
+  nextBtn.textContent = "→";
+  nextBtn.onclick = () => { window.currentWeekOffset++; renderWeeklyView(); };
 
-  customWidget.appendChild(content);
+  nav.append(prevBtn, weekDisplay, nextBtn);
+  customWidget.appendChild(nav);
+
+  // ── Content Area (Empty container to be filled by renderWeeklyView) ──
+  const contentArea = document.createElement("div");
+  contentArea.id = "canvas-todo-content-area";
+  contentArea.classList.add("canvas-exten-todo-content");
+  customWidget.appendChild(contentArea);
+
   rightSide.prepend(customWidget);
-  updateProgressBar();
+
+  // Initial Draw
+  renderWeeklyView();
+
   applySidebarCollapsed(customWidget, prefs.sidebarCollapsed);
   canvasTodoInjected = true;
+}
+
+/**
+ * Renders the assignments based on the current week offset with titled day sections
+ */
+function renderWeeklyView() {
+  const contentArea = document.getElementById("canvas-todo-content-area");
+  const weekDisplay = document.getElementById("todo-week-display");
+  if (!contentArea) return;
+
+  contentArea.innerHTML = "";
+
+  // Calculate Date Range (Monday Start)
+  const now = new Date();
+  // Get the Monday of the current actual week
+  const baseMonday = getWeekStart(now);
+
+  // Apply the offset (currentWeekOffset * 7 days)
+  const startOfWeek = new Date(baseMonday);
+  startOfWeek.setDate(baseMonday.getDate() + (window.currentWeekOffset * 7));
+  startOfWeek.setHours(0, 0, 0, 0);
+
+  const endOfWeek = new Date(startOfWeek);
+  endOfWeek.setDate(startOfWeek.getDate() + 6);
+  endOfWeek.setHours(23, 59, 59, 999);
+
+  // Update Label
+  if (weekDisplay) {
+    weekDisplay.textContent = window.currentWeekOffset === 0 ? "This Week" :
+      `${startOfWeek.toLocaleDateString([], { month: 'short', day: 'numeric' })} - ${endOfWeek.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+  }
+
+  // Sort ALL assignments globally by due date first
+  const sortedAssignments = [...window.allAssignments].sort(
+    (a, b) => (a.dueDate || 0) - (b.dueDate || 0)
+  );
+
+  // Then filter assignments to ONLY those in this specific week
+  const thisWeekTasks = sortedAssignments.filter(task => {
+    if (!task.dueDate) return false;
+    const d = new Date(task.dueDate);
+    return d >= startOfWeek && d <= endOfWeek;
+  });
+
+  // Progress Bar
+  if (thisWeekTasks.length > 0) {
+    contentArea.appendChild(buildProgressBar(thisWeekTasks.length));
+  }
+
+  // Today Focus Box (Only show if on the current actual week)
+  if (window.currentWeekOffset === 0) {
+    const todayStr = new Date().toDateString();
+    const todayTasks = thisWeekTasks.filter(t => t.dueDate.toDateString() === todayStr);
+    contentArea.appendChild(buildTodayBox(todayTasks));
+  }
+
+  // Titled Day Sections
+  const groups = groupAssignments(thisWeekTasks);
+  const DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+  // Render each day as a titled section
+  DAY_ORDER.forEach(day => {
+    if (groups[day] && groups[day].length > 0) {
+      const daySection = createDaySection(day, groups[day]);
+      contentArea.appendChild(daySection);
+    }
+  });
+
+  // Empty State
+  if (thisWeekTasks.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "canvas-exten-todo-empty-state";
+    empty.style.textAlign = "center";
+    empty.style.marginTop = "20px";
+    empty.textContent = "No assignments for this week. 🎉";
+    contentArea.appendChild(empty);
+  }
+
+  updateProgressBar();
 }
 
 /**
