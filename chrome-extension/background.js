@@ -2,9 +2,23 @@
 
 const TODO_API_BASE_URL = "http://localhost:8080";
 
+function fetchWithCanvasToken(url, options = {}) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.sync.get(["canvasToken"], (result) => {
+      const token = (result.canvasToken || "").trim();
+      const headers = { ...(options.headers || {}) };
+      if (token) {
+        headers["X-Canvas-Token"] = token;
+      }
+
+      fetch(url, { ...options, headers }).then(resolve).catch(reject);
+    });
+  });
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "fetchUserTasks") {
-    fetch(`${TODO_API_BASE_URL}/api/todos`)
+    fetchWithCanvasToken(`${TODO_API_BASE_URL}/api/todos`)
       .then(async (response) => {
         if (!response.ok) {
           throw new Error(`Failed to fetch todos: ${response.status}`);
@@ -45,7 +59,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       reminderEnabled: true
     };
 
-    fetch(`${TODO_API_BASE_URL}/api/todos`, {
+    fetchWithCanvasToken(`${TODO_API_BASE_URL}/api/todos`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -86,7 +100,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       reminderEnabled: true
     };
 
-    fetch(`${TODO_API_BASE_URL}/api/todos/${message.taskId}`, {
+    fetchWithCanvasToken(`${TODO_API_BASE_URL}/api/todos/${message.taskId}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -127,7 +141,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "deleteUserTask") {
-    fetch(`${TODO_API_BASE_URL}/api/todos/${message.taskId}`, {
+    fetchWithCanvasToken(`${TODO_API_BASE_URL}/api/todos/${message.taskId}`, {
       method: "DELETE"
     })
       .then((response) => {
@@ -145,7 +159,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "completeUserTask") {
-    fetch(`${TODO_API_BASE_URL}/api/todos/${message.taskId}/complete`, {
+    fetchWithCanvasToken(`${TODO_API_BASE_URL}/api/todos/${message.taskId}/complete`, {
       method: "PATCH"
     })
       .then(async (response) => {
@@ -185,7 +199,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       completed: Boolean(message.completed)
     };
 
-    fetch(`${TODO_API_BASE_URL}/api/todos/canvas-status`, {
+    fetchWithCanvasToken(`${TODO_API_BASE_URL}/api/todos/canvas-status`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -218,7 +232,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "incompleteUserTask") {
-    fetch(`${TODO_API_BASE_URL}/api/todos/${message.taskId}/incomplete`, {
+    fetchWithCanvasToken(`${TODO_API_BASE_URL}/api/todos/${message.taskId}/incomplete`, {
       method: "PATCH"
     })
       .then(async (response) => {

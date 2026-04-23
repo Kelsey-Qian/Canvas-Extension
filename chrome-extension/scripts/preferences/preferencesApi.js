@@ -36,6 +36,29 @@
     });
   }
 
+  function getCanvasToken() {
+    return new Promise((resolve) => {
+      if (typeof chrome === "undefined" || !chrome.storage?.sync) {
+        resolve(null);
+        return;
+      }
+
+      chrome.storage.sync.get(["canvasToken"], (result) => {
+        const token = typeof result.canvasToken === "string" ? result.canvasToken.trim() : "";
+        resolve(token || null);
+      });
+    });
+  }
+
+  async function buildHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    const token = await getCanvasToken();
+    if (token) {
+      headers["X-Canvas-Token"] = token;
+    }
+    return headers;
+  }
+
   function normalize(response) {
     return {
       theme: typeof response.theme === "string" ? response.theme : "light",
@@ -65,8 +88,9 @@
    */
   async function getPreferences() {
     try {
+      const headers = await buildHeaders();
       const response = await fetchWithTimeout(PREFERENCES_API_URL, {
-        headers: { "Content-Type": "application/json" },
+        headers,
       });
       if (!response.ok) {
         throw new Error(`GET /api/preferences failed with HTTP ${response.status}`);
@@ -92,9 +116,10 @@
   async function updatePreferences(updates) {
     const merged = normalize({ ...cachedPreferences, ...updates });
     try {
+      const headers = await buildHeaders();
       const response = await fetchWithTimeout(PREFERENCES_API_URL, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(merged),
       });
       if (!response.ok) {
