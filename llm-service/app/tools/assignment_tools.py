@@ -2,8 +2,13 @@ from langchain_core.tools import tool
 import httpx
 import os
 import json
+from app.llm.phi_middleware import anonymize_for_llm
 
 SPRING_BOOT_URL = os.getenv("SPRING_BOOT_URL", "http://localhost:8080")
+
+
+def _sanitize_tool_output(text: str) -> str:
+    return anonymize_for_llm(text) or text
 
 
 @tool
@@ -31,7 +36,9 @@ def get_course_assignments(course_id: int) -> str:
             assignments = response.json()
 
             if not assignments:
-                return f"No assignments found for course {course_id}"
+                return _sanitize_tool_output(
+                    f"No assignments found for course {course_id}"
+                )
 
             result = [f"Found {len(assignments)} assignment(s) for course {course_id}:\n"]
             for assignment in assignments:
@@ -69,10 +76,10 @@ def get_course_assignments(course_id: int) -> str:
 
                 result.append("\n" + "-" * 50 + "\n")
 
-            return "\n".join(result)
+            return _sanitize_tool_output("\n".join(result))
 
     except Exception as e:
-        return f"Error fetching assignments: {str(e)}"
+        return _sanitize_tool_output(f"Error fetching assignments: {str(e)}")
 
 
 @tool
@@ -94,7 +101,9 @@ def sync_course_assignments(course_id: int) -> str:
             response.raise_for_status()
             assignments = response.json()
 
-            return f"Successfully synced {len(assignments)} assignments for course {course_id}"
+            return _sanitize_tool_output(
+                f"Successfully synced {len(assignments)} assignments for course {course_id}"
+            )
 
     except Exception as e:
-        return f"Error syncing assignments: {str(e)}"
+        return _sanitize_tool_output(f"Error syncing assignments: {str(e)}")

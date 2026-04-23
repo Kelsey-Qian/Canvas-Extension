@@ -170,6 +170,153 @@
 }
 
 /* ========================================
+   Email Draft
+   ======================================== */
+
+.email-draft-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.email-draft-preview-title,
+.email-draft-preview-subject {
+  margin: 0;
+}
+
+.email-draft-preview-title {
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.email-draft-preview-subject {
+  color: #374151;
+}
+
+.email-draft-preview-body {
+  white-space: pre-wrap;
+  color: #1f2937;
+}
+
+.email-draft-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.email-draft-button {
+  padding: 0.55rem 0.85rem;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: white;
+  color: #374151;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.email-draft-button:hover {
+  background: #f9fafb;
+  border-color: #9ca3af;
+}
+
+.email-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1rem 1.5rem;
+  background: white;
+  border-top: 1px solid #e5e7eb;
+}
+
+.email-composer-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.email-composer-header h3 {
+  margin: 0;
+  color: #111827;
+  font-size: 1rem;
+}
+
+.email-composer-header p {
+  margin: 0.3rem 0 0;
+  color: #6b7280;
+  font-size: 0.875rem;
+}
+
+.email-composer-close,
+.email-composer-secondary {
+  padding: 0.65rem 0.9rem;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  background: white;
+  color: #374151;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.email-composer-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #374151;
+}
+
+.email-composer-input,
+.email-composer-textarea {
+  width: 100%;
+  padding: 0.75rem;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font: inherit;
+  color: #111827;
+  background: white;
+}
+
+.email-composer-input:focus,
+.email-composer-textarea:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.12);
+}
+
+.email-composer-textarea {
+  resize: vertical;
+  min-height: 180px;
+}
+
+.email-composer-actions {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: flex-end;
+}
+
+.gmail-open-button {
+  padding: 0.75rem 1rem;
+  border: none;
+  border-radius: 8px;
+  background: #667eea;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.gmail-open-button:hover {
+  background: #5568d3;
+}
+
+.email-composer-secondary:hover,
+.email-composer-close:hover {
+  background: #f9fafb;
+}
+
+/* ========================================
    Input Area
    ======================================== */
 
@@ -362,4 +509,25 @@
 .message-assistant .message-text em {
   font-style: italic;
   color: #4b5563;
+}
+
+@media (max-width: 640px) {
+  .email-composer,
+  .chat-input-container {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .email-composer-header,
+  .email-composer-actions,
+  .chat-input-container {
+    flex-direction: column;
+  }
+
+  .chat-send-button,
+  .gmail-open-button,
+  .email-composer-close,
+  .email-composer-secondary {
+    width: 100%;
+  }
 }

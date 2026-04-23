@@ -17,6 +17,7 @@ class ChatRequest(BaseModel):
     threadId: Optional[str] = None
     userId: int
     courseId: Optional[int] = None
+    canvasCourseId: Optional[int] = None
     message: str
     contextType: Optional[str] = None
     pageUrl: Optional[str] = None

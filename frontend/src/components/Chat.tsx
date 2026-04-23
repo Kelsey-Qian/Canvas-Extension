@@ -1,176 +1,620 @@
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { sendChatMessage } from '../api/chatApi';
-import { Message } from '../types/chat';
+import { getCourseContactInfo, sendChatMessage } from '../api/chatApi';
+import { CourseContactInfo, CourseContactPerson, Message, PageMetadata } from '../types/chat';
 import '../styles/Chat.css';
 
+interface ParsedEmailDraft {
+  subject: string;
+  body: string;
+}
+
+interface ParsedEmailRecipient {
+  name: string;
+  email: string;
+  role: string;
+}
+
+interface EmailDraftComposer extends ParsedEmailDraft {
+  to: string;
+  sourceMessageId: number;
+}
+
+type ComposeTarget = 'gmail' | 'outlook';
+
+const EMAIL_DRAFT_PATTERN = /EMAIL_DRAFT\s*Subject:\s*(.+?)\s*Body:\s*([\s\S]*?)\s*END_EMAIL_DRAFT/s;
+const EMAIL_RECIPIENT_PATTERN =
+  /EMAIL_RECIPIENT\s*Name:\s*(.*?)\s*Email:\s*(.*?)\s*Role:\s*(.*?)\s*END_EMAIL_RECIPIENT/s;
+const PAGE_CONTEXT_MAX_AGE_MS = 15_000;
+const PAGE_CONTEXT_REQUEST_TIMEOUT_MS = 1_500;
+const CONTACT_NAME_STOP_WORDS = new Set([
+  'professor',
+  'prof',
+  'instructor',
+  'lecturer',
+  'faculty',
+  'teaching',
+  'assistant',
+  'course',
+  'staff',
+  'ta',
+  'dr',
+]);
+
+interface PageContextSnapshot {
+  content: string | null;
+  metadata: PageMetadata | null;
+  receivedAt: number;
+}
+
+function parseEmailDraft(content: string): ParsedEmailDraft | null {
+  const match = content.match(EMAIL_DRAFT_PATTERN);
+
+  if (!match) {
+    return null;
+  }
+
+  const subject = match[1].trim();
+  const body = match[2].trim();
+
+  if (!subject || !body) {
+    return null;
+  }
+
+  return { subject, body };
+}
+
+function parseEmailRecipient(content: string): ParsedEmailRecipient | null {
+  const match = content.match(EMAIL_RECIPIENT_PATTERN);
+
+  if (!match) {
+    return null;
+  }
+
+  const name = match[1].trim();
+  const email = match[2].trim();
+  const role = match[3].trim();
+
+  if (!email) {
+    return null;
+  }
+
+  return { name, email, role };
+}
+
+function parseCanvasCourseId(url: string | null | undefined): number | null {
+  if (!url) {
+    return null;
+  }
+
+  const match = url.match(/\/courses\/(\d+)/);
+  if (!match) {
+    return null;
+  }
+
+  const parsedId = Number(match[1]);
+  return Number.isNaN(parsedId) ? null : parsedId;
+}
+
+function buildGmailComposeUrl(draft: EmailDraftComposer): string {
+  const params = new URLSearchParams({
+    view: 'cm',
+    fs: '1',
+    tf: '1',
+    to: draft.to.trim(),
+    su: draft.subject,
+    body: draft.body,
+  });
+
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}
+
+function buildOutlookComposeUrl(draft: EmailDraftComposer): string {
+  const params = new URLSearchParams({
+    to: draft.to.trim(),
+    subject: draft.subject,
+    body: draft.body,
+  });
+
+  return `https://outlook.office.com/mail/deeplink/compose?${params.toString()}`;
+}
+
+function getSuggestedRecipient(contactInfo: CourseContactInfo | null): string {
+  if (!contactInfo) {
+    return '';
+  }
+
+  const firstInstructorEmail = contactInfo.instructors?.find((contact) => contact.email)?.email;
+  const firstTaEmail = contactInfo.tas?.find((contact) => contact.email)?.email;
+
+  return (
+    contactInfo.primaryContactEmail ||
+    firstInstructorEmail ||
+    firstTaEmail ||
+    contactInfo.instructorEmail ||
+    contactInfo.taEmail ||
+    ''
+  );
+}
+
+function getSelectableRecipients(contactInfo: CourseContactInfo | null): CourseContactPerson[] {
+  if (!contactInfo) {
+    return [];
+  }
+
+  const contacts = [...(contactInfo.instructors || []), ...(contactInfo.tas || [])];
+  const seen = new Set<string>();
+
+  return contacts.filter((contact) => {
+    const email = contact.email?.trim();
+    if (!email) {
+      return false;
+    }
+
+    const key = email.toLowerCase();
+    if (seen.has(key)) {
+      return false;
+    }
+
+    seen.add(key);
+    return true;
+  });
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeMatchText(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function getContactNameTokens(contact: CourseContactPerson): string[] {
+  const normalizedName = normalizeMatchText(contact.name ?? '');
+
+  return normalizedName
+    .split(/[^a-z0-9]+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 2 && !CONTACT_NAME_STOP_WORDS.has(token));
+}
+
+function containsWholeWord(text: string, token: string): boolean {
+  if (!token) {
+    return false;
+  }
+
+  const pattern = new RegExp(`\\b${escapeRegExp(token)}\\b`, 'i');
+  return pattern.test(text);
+}
+
+function scoreRecipientAgainstText(text: string, contact: CourseContactPerson): number {
+  const normalizedText = normalizeMatchText(text);
+  if (!normalizedText.trim() || !contact.email) {
+    return 0;
+  }
+
+  let score = 0;
+  const normalizedEmail = normalizeMatchText(contact.email);
+  if (normalizedEmail && normalizedText.includes(normalizedEmail)) {
+    score += 200;
+  }
+
+  const normalizedName = normalizeMatchText(contact.name ?? '');
+  if (normalizedName && normalizedText.includes(normalizedName)) {
+    score += 140;
+  }
+
+  const tokens = getContactNameTokens(contact);
+  if (tokens.length > 0) {
+    const lastToken = tokens[tokens.length - 1];
+    if (containsWholeWord(normalizedText, lastToken)) {
+      score += 80;
+    }
+
+    for (const token of tokens.slice(0, -1)) {
+      if (containsWholeWord(normalizedText, token)) {
+        score += 25;
+      }
+    }
+  }
+
+  return score;
+}
+
+function findRecipientFromText(
+  text: string,
+  recipients: CourseContactPerson[]
+): string | null {
+  if (!text.trim()) {
+    return null;
+  }
+
+  let bestMatch: { email: string; score: number } | null = null;
+  let secondBestScore = 0;
+
+  for (const recipient of recipients) {
+    const email = recipient.email?.trim();
+    if (!email) {
+      continue;
+    }
+
+    const score = scoreRecipientAgainstText(text, recipient);
+    if (score <= 0) {
+      continue;
+    }
+
+    if (!bestMatch || score > bestMatch.score) {
+      secondBestScore = bestMatch?.score ?? 0;
+      bestMatch = { email, score };
+    } else if (score > secondBestScore) {
+      secondBestScore = score;
+    }
+  }
+
+  if (!bestMatch || bestMatch.score === secondBestScore) {
+    return null;
+  }
+
+  return bestMatch.email;
+}
+
+function findPreviousUserMessage(messages: Message[], assistantMessageId: number): Message | null {
+  const messageIndex = messages.findIndex((message) => message.id === assistantMessageId);
+  if (messageIndex <= 0) {
+    return null;
+  }
+
+  for (let index = messageIndex - 1; index >= 0; index -= 1) {
+    if (messages[index].role === 'user') {
+      return messages[index];
+    }
+  }
+
+  return null;
+}
+
+function inferDraftRecipient(
+  contactInfo: CourseContactInfo | null,
+  messages: Message[],
+  assistantMessage: Message,
+  parsedDraft: ParsedEmailDraft,
+  fallbackRecipient: string
+): string {
+  const selectableRecipients = getSelectableRecipients(contactInfo);
+  if (selectableRecipients.length === 0) {
+    return fallbackRecipient;
+  }
+
+  const previousUserMessage = findPreviousUserMessage(messages, assistantMessage.id);
+  const candidateTexts = [
+    previousUserMessage?.content ?? '',
+    parsedDraft.subject,
+    parsedDraft.body,
+    assistantMessage.content,
+  ];
+
+  for (const candidateText of candidateTexts) {
+    const matchedRecipient = findRecipientFromText(candidateText, selectableRecipients);
+    if (matchedRecipient) {
+      return matchedRecipient;
+    }
+  }
+
+  return getSuggestedRecipient(contactInfo) || fallbackRecipient;
+}
+
+function getRecommendedComposeTarget(
+  recipientEmail: string,
+  contactInfo: CourseContactInfo | null
+): ComposeTarget {
+  const normalizedEmail = recipientEmail.trim().toLowerCase();
+
+  if (normalizedEmail.endsWith('.edu')) {
+    return 'outlook';
+  }
+
+  if (contactInfo?.recommendedComposeTarget === 'outlook') {
+    return 'outlook';
+  }
+
+  return 'gmail';
+}
+
+function getPageUrl(metadata: PageMetadata | null): string {
+  return metadata?.url || document.referrer || window.location.href;
+}
+
 export default function Chat() {
-  // ========================================
-  // State Management (Clearly Defined)
-  // ========================================
-
-  // Conversation thread ID (null = new conversation, string = existing conversation)
   const [threadId, setThreadId] = useState<string | null>(null);
-
-  // Message history
   const [messages, setMessages] = useState<Message[]>([]);
-
-  // Current input message
   const [inputMessage, setInputMessage] = useState('');
-
-  // Loading state (API call in progress)
   const [isLoading, setIsLoading] = useState(false);
-
-  // Error state
   const [error, setError] = useState<string | null>(null);
+  const [currentPageContext, setCurrentPageContext] = useState<string | null>(null);
+  const [currentPageMetadata, setCurrentPageMetadata] = useState<PageMetadata | null>(null);
+  const [courseContactInfo, setCourseContactInfo] = useState<CourseContactInfo | null>(null);
+  const [draftComposer, setDraftComposer] = useState<EmailDraftComposer | null>(null);
+  const [lastRecipientEmail, setLastRecipientEmail] = useState('');
 
-  // Ref for auto-scroll functionality
   const messagesEndRef = useRef<HTMLDivElement>(null);
-
-  // Check if running inside Chrome Extension iframe
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const isSendingRef = useRef(false);
+  const pageContextSnapshotRef = useRef<PageContextSnapshot>({
+    content: null,
+    metadata: null,
+    receivedAt: 0,
+  });
+  const pendingPageContextResolverRef = useRef<((snapshot: PageContextSnapshot) => void) | null>(null);
+  const pendingPageContextTimeoutRef = useRef<number | null>(null);
+  const pendingPageContextPromiseRef = useRef<Promise<PageContextSnapshot> | null>(null);
   const isExtensionMode = window.self !== window.top;
 
-  // Current page context (populated when user requests it)
-  const [currentPageContext, setCurrentPageContext] = useState<string | null>(null);
+  const currentCanvasCourseId = parseCanvasCourseId(
+    currentPageMetadata?.url || document.referrer || null
+  );
 
-  // ========================================
-  // Effects
-  // ========================================
-
-  // Scroll to bottom when messages are added
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, draftComposer]);
 
-  // Listen for page content responses from parent (Content Script)
   useEffect(() => {
-    if (!isExtensionMode) return;
+    if (!isExtensionMode) {
+      return;
+    }
 
     const handleMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'PAGE_CONTENT_RESPONSE') {
         console.log('[DEBUG] Received page content from parent:', event.data);
-        setCurrentPageContext(event.data.content);
+        const snapshot = {
+          content: event.data.content ?? null,
+          metadata: event.data.metadata ?? null,
+          receivedAt: Date.now(),
+        };
+
+        pageContextSnapshotRef.current = snapshot;
+        setCurrentPageContext(snapshot.content);
+        setCurrentPageMetadata(snapshot.metadata);
+
+        if (pendingPageContextTimeoutRef.current !== null) {
+          window.clearTimeout(pendingPageContextTimeoutRef.current);
+          pendingPageContextTimeoutRef.current = null;
+        }
+
+        pendingPageContextResolverRef.current?.(snapshot);
+        pendingPageContextResolverRef.current = null;
+        pendingPageContextPromiseRef.current = null;
       }
     };
 
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    window.parent.postMessage({ type: 'REQUEST_PAGE_CONTENT' }, '*');
+
+    return () => {
+      window.removeEventListener('message', handleMessage);
+
+      if (pendingPageContextTimeoutRef.current !== null) {
+        window.clearTimeout(pendingPageContextTimeoutRef.current);
+      }
+
+      pendingPageContextResolverRef.current = null;
+      pendingPageContextPromiseRef.current = null;
+    };
   }, [isExtensionMode]);
 
-  // ========================================
-  // Core Logic: Send Message
-  // ========================================
-
-  const handleSendMessage = async () => {
-    console.log('[DEBUG] handleSendMessage called');
-
-    // Prevent empty messages
-    if (!inputMessage.trim()) {
-      console.log('[DEBUG] Empty message, returning');
+  useEffect(() => {
+    if (!currentCanvasCourseId) {
+      setCourseContactInfo(null);
       return;
     }
 
-    console.log('[DEBUG] Input message:', inputMessage);
+    let cancelled = false;
 
-    // Request current page content if in extension mode
-    if (isExtensionMode) {
-      console.log('[DEBUG] Requesting page content from parent');
-      window.parent.postMessage({ type: 'REQUEST_PAGE_CONTENT' }, '*');
+    void getCourseContactInfo(currentCanvasCourseId)
+      .then((contactInfo) => {
+        if (!cancelled) {
+          setCourseContactInfo(contactInfo);
+        }
+      })
+      .catch((fetchError) => {
+        console.warn('[DEBUG] Failed to load course contact info:', fetchError);
+        if (!cancelled) {
+          setCourseContactInfo(null);
+        }
+      });
 
-      // Wait a bit for response (simple approach)
-      await new Promise(resolve => setTimeout(resolve, 100));
+    return () => {
+      cancelled = true;
+    };
+  }, [currentCanvasCourseId]);
+
+  const requestFreshPageContext = () => {
+    if (!isExtensionMode) {
+      return Promise.resolve(pageContextSnapshotRef.current);
     }
 
-    // Optimistic UI update: immediately display user message
+    if (pendingPageContextPromiseRef.current) {
+      return pendingPageContextPromiseRef.current;
+    }
+
+    pendingPageContextPromiseRef.current = new Promise<PageContextSnapshot>((resolve) => {
+      pendingPageContextResolverRef.current = resolve;
+      pendingPageContextTimeoutRef.current = window.setTimeout(() => {
+        pendingPageContextTimeoutRef.current = null;
+        pendingPageContextResolverRef.current = null;
+        pendingPageContextPromiseRef.current = null;
+        resolve(pageContextSnapshotRef.current);
+      }, PAGE_CONTEXT_REQUEST_TIMEOUT_MS);
+
+      window.parent.postMessage({ type: 'REQUEST_PAGE_CONTENT' }, '*');
+    });
+
+    return pendingPageContextPromiseRef.current;
+  };
+
+  const getPageContextForSend = async () => {
+    const snapshot = pageContextSnapshotRef.current;
+    const hasCachedContext = Boolean(snapshot.content || snapshot.metadata);
+    const isFresh = Date.now() - snapshot.receivedAt < PAGE_CONTEXT_MAX_AGE_MS;
+
+    if (hasCachedContext) {
+      if (!isFresh) {
+        void requestFreshPageContext();
+      }
+
+      return snapshot;
+    }
+
+    return requestFreshPageContext();
+  };
+
+  const handleSendMessage = async () => {
+    const messageToSend = inputMessage.trim();
+    if (!messageToSend || isSendingRef.current) {
+      return;
+    }
+
+    isSendingRef.current = true;
+
     const userMessage: Message = {
-      id: Date.now(), // Temporary ID
+      id: Date.now(),
       role: 'user',
-      content: inputMessage,
+      content: messageToSend,
       createdAt: new Date().toISOString(),
     };
 
-    console.log('[DEBUG] Setting optimistic message');
     setMessages((prev) => [...prev, userMessage]);
-    const messageToSend = inputMessage; // Save before clearing
     setInputMessage('');
     setIsLoading(true);
     setError(null);
 
     try {
-      // ========================================
-      // 1. First message: threadId = null
-      // 2. Subsequent messages: use saved threadId
-      // ========================================
-      console.log('[DEBUG] Sending message to API, threadId:', threadId);
-      console.log('[DEBUG] Page context:', currentPageContext ? 'Available (' + currentPageContext.length + ' chars)' : 'None');
+      if (isExtensionMode) {
+        await new Promise<void>((resolve) => {
+          window.requestAnimationFrame(() => resolve());
+        });
+      }
+
+      const pageContextSnapshot = await getPageContextForSend();
+      const canvasCourseId = parseCanvasCourseId(
+        pageContextSnapshot.metadata?.url || currentPageMetadata?.url || document.referrer || null
+      );
 
       const response = await sendChatMessage({
-        threadId: threadId, // null = new conversation, string = existing conversation
+        threadId,
         message: messageToSend,
-        courseId: undefined, // Pass via props if needed
-        contextType: 'general',
-        pageUrl: window.location.href,
-        title: threadId ? undefined : 'Canvas AI Chat', // Set title only for new conversations
-        pageContext: currentPageContext || undefined, // Include page context if available
+        courseId: canvasCourseId ?? undefined,
+        contextType: canvasCourseId ? 'course' : 'general',
+        pageUrl: getPageUrl(pageContextSnapshot.metadata || currentPageMetadata),
+        title: threadId ? undefined : pageContextSnapshot.metadata?.title || currentPageMetadata?.title || 'Canvas AI Chat',
+        pageContext: pageContextSnapshot.content || currentPageContext || undefined,
       });
 
-      console.log('[DEBUG] API response received:', response);
-
-      // ========================================
-      // 3. Save threadId from response to state
-      // ========================================
       if (!threadId) {
-        console.log('[DEBUG] Setting threadId:', response.threadId);
         setThreadId(String(response.threadId));
       }
 
-      // ========================================
-      // 4. Replace with full message list from server
-      //    (Trust server response instead of optimistic update)
-      // ========================================
-      console.log('[DEBUG] Setting messages from response:', response.messages);
       setMessages(response.messages);
     } catch (err) {
-      console.error('[DEBUG] Error caught:', err);
       setError(err instanceof Error ? err.message : 'Failed to send message');
-      console.error('Chat error:', err);
-
-      // Rollback optimistic update on error
       setMessages((prev) => prev.filter((msg) => msg.id !== userMessage.id));
     } finally {
-      console.log('[DEBUG] Finally block, setting isLoading to false');
+      isSendingRef.current = false;
       setIsLoading(false);
     }
   };
 
-  // ========================================
-  // UI Helper: Send with Enter key
-  // ========================================
-
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSendMessage();
+      void handleSendMessage();
     }
   };
-
-  // ========================================
-  // UI Helper: Start new chat
-  // ========================================
 
   const handleNewChat = () => {
     setThreadId(null);
     setMessages([]);
     setError(null);
+    setDraftComposer(null);
   };
 
-  // ========================================
-  // UI Rendering
-  // ========================================
+  const handleOpenDraftComposer = (message: Message) => {
+  const parsedDraft = parseEmailDraft(message.content);
+  if (!parsedDraft) {
+    return;
+  }
+  const parsedRecipient = parseEmailRecipient(message.content);
+
+  const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(courseContactInfo);
+
+  setDraftComposer({
+    sourceMessageId: message.id,
+    to:
+      parsedRecipient?.email ||
+      inferDraftRecipient(
+        courseContactInfo,
+        messages,
+        message,
+        parsedDraft,
+        fallbackRecipient
+      ),
+    subject: parsedDraft.subject,
+    body: parsedDraft.body,
+  });
+    setError(null);
+  };
+
+  const handleDraftFieldChange = (
+    field: keyof Omit<EmailDraftComposer, 'sourceMessageId'>,
+    value: string
+  ) => {
+    setDraftComposer((currentDraft) => {
+      if (!currentDraft) {
+        return currentDraft;
+      }
+
+      const updatedDraft = {
+        ...currentDraft,
+        [field]: value,
+      };
+
+      if (field === 'to') {
+        setLastRecipientEmail(value);
+      }
+
+      return updatedDraft;
+    });
+  };
+
+  const handleOpenComposeWindow = (target: ComposeTarget) => {
+    if (!draftComposer) {
+      return;
+    }
+
+    if (!draftComposer.to.trim()) {
+      setError('No course email was detected yet. Enter the professor or TA email before opening mail.');
+      return;
+    }
+
+    const composeUrl =
+      target === 'outlook'
+        ? buildOutlookComposeUrl(draftComposer)
+        : buildGmailComposeUrl(draftComposer);
+
+    window.open(composeUrl, '_blank', 'noopener,noreferrer');
+    setLastRecipientEmail(draftComposer.to.trim());
+  };
+
+  const recommendedComposeTarget = draftComposer
+    ? getRecommendedComposeTarget(draftComposer.to, courseContactInfo)
+    : 'gmail';
+  const alternateComposeTarget = recommendedComposeTarget === 'gmail' ? 'outlook' : 'gmail';
+  const selectableRecipients = getSelectableRecipients(courseContactInfo);
 
   return (
     <div className="chat-container">
-      {/* Header (hidden in extension mode to avoid duplication) */}
       {!isExtensionMode && (
         <div className="chat-header">
           <h2>Canvas AI Assistant</h2>
@@ -182,7 +626,6 @@ export default function Chat() {
         </div>
       )}
 
-      {/* Message Area */}
       <div className="chat-messages">
         {messages.length === 0 && (
           <div className="chat-empty">
@@ -190,21 +633,45 @@ export default function Chat() {
           </div>
         )}
 
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={`message message-${message.role}`}
-          >
-            <div className="message-content">
-              <div className="message-text">
-                <ReactMarkdown>{message.content}</ReactMarkdown>
-              </div>
-              <div className="message-time">
-                {new Date(message.createdAt).toLocaleTimeString()}
+        {messages.map((message) => {
+          const parsedEmailDraft =
+            message.role === 'assistant' ? parseEmailDraft(message.content) : null;
+
+          return (
+            <div
+              key={message.id}
+              className={`message message-${message.role}`}
+            >
+              <div className="message-content">
+                <div className="message-text">
+                  {parsedEmailDraft ? (
+                    <div className="email-draft-preview">
+                      <p className="email-draft-preview-title">Email draft ready.</p>
+                      <p className="email-draft-preview-subject">
+                        <strong>Subject:</strong> {parsedEmailDraft.subject}
+                      </p>
+                      <div className="email-draft-preview-body">{parsedEmailDraft.body}</div>
+                      <div className="email-draft-actions">
+                        <button
+                          type="button"
+                          className="email-draft-button"
+                          onClick={() => handleOpenDraftComposer(message)}
+                        >
+                          Review Draft
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <ReactMarkdown>{message.content}</ReactMarkdown>
+                  )}
+                </div>
+                <div className="message-time">
+                  {new Date(message.createdAt).toLocaleTimeString()}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
 
         {isLoading && (
           <div className="message message-assistant">
@@ -221,16 +688,116 @@ export default function Chat() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Error Message */}
-      {error && (
-        <div className="chat-error">
-          {error}
+      {error && <div className="chat-error">{error}</div>}
+
+      {draftComposer && (
+        <div className="email-composer">
+          <div className="email-composer-header">
+            <div>
+              <h3>Review Email Draft</h3>
+              <p>Edit the draft, then open your mail composer.</p>
+            </div>
+            <button
+              type="button"
+              className="email-composer-close"
+              onClick={() => setDraftComposer(null)}
+            >
+              Close
+            </button>
+          </div>
+
+          {courseContactInfo && (
+            <div className="email-contact-summary">
+              <div className="email-contact-summary-item">
+                <span>Course</span>
+                <strong>{courseContactInfo.courseName}</strong>
+              </div>
+              {courseContactInfo.preferredContactMethod && (
+                <div className="email-contact-summary-item">
+                  <span>Preferred contact</span>
+                  <strong>{courseContactInfo.preferredContactMethod}</strong>
+                </div>
+              )}
+              {courseContactInfo.preferredContactNotes && (
+                <div className="email-contact-note">{courseContactInfo.preferredContactNotes}</div>
+              )}
+              {selectableRecipients.length > 0 && (
+                <div className="email-recipient-pills">
+                  {selectableRecipients.map((contact) => (
+                    <button
+                      key={contact.email}
+                      type="button"
+                      className="email-recipient-pill"
+                      onClick={() => handleDraftFieldChange('to', contact.email ?? '')}
+                    >
+                      {contact.name ? `${contact.name}: ` : ''}{contact.email}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <label className="email-composer-label">
+            To
+            <input
+              className="email-composer-input"
+              type="email"
+              value={draftComposer.to}
+              onChange={(e) => handleDraftFieldChange('to', e.target.value)}
+              placeholder="professor@university.edu"
+            />
+          </label>
+
+          <label className="email-composer-label">
+            Subject
+            <input
+              className="email-composer-input"
+              type="text"
+              value={draftComposer.subject}
+              onChange={(e) => handleDraftFieldChange('subject', e.target.value)}
+            />
+          </label>
+
+          <label className="email-composer-label">
+            Body
+            <textarea
+              className="email-composer-textarea"
+              value={draftComposer.body}
+              onChange={(e) => handleDraftFieldChange('body', e.target.value)}
+              rows={8}
+            />
+          </label>
+
+          <div className="email-composer-actions">
+            <button
+              type="button"
+              className="gmail-open-button"
+              onClick={() => handleOpenComposeWindow(recommendedComposeTarget)}
+            >
+              Open in {recommendedComposeTarget === 'outlook' ? 'Outlook' : 'Gmail'}
+            </button>
+            <button
+              type="button"
+              className="email-composer-secondary"
+              onClick={() => handleOpenComposeWindow(alternateComposeTarget)}
+            >
+              Open in {alternateComposeTarget === 'outlook' ? 'Outlook' : 'Gmail'}
+            </button>
+            <button
+              type="button"
+              className="email-composer-secondary"
+              onClick={() => setDraftComposer(null)}
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Input Area */}
       <div className="chat-input-container">
         <textarea
+          ref={inputRef}
           className="chat-input"
           value={inputMessage}
           onChange={(e) => setInputMessage(e.target.value)}
@@ -241,17 +808,17 @@ export default function Chat() {
         />
         <button
           className="chat-send-button"
-          onClick={handleSendMessage}
+          onClick={() => void handleSendMessage()}
           disabled={isLoading || !inputMessage.trim()}
         >
           {isLoading ? '...' : 'Send'}
         </button>
       </div>
 
-      {/* Debug Info (development only) */}
       {import.meta.env.DEV && (
         <div className="chat-debug">
-          Thread ID: {threadId || 'null (new conversation)'}
+          Thread ID: {threadId || 'null (new conversation)'} | Canvas Course ID:{' '}
+          {currentCanvasCourseId || 'unknown'}
         </div>
       )}
     </div>

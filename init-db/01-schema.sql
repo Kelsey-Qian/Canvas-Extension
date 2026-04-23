@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS course (
     course_name VARCHAR(255) NOT NULL,
     course_code VARCHAR(100),
     term_name VARCHAR(255),
+    instructor_name VARCHAR(255),
+    instructor_email VARCHAR(512),
+    ta_name VARCHAR(255),
+    ta_email VARCHAR(512),
+    preferred_contact_method VARCHAR(100),
+    preferred_contact_notes VARCHAR(2000),
     last_synced DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP

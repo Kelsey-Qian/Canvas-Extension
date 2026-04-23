@@ -1,4 +1,4 @@
-import { ChatRequest, ChatResponse, UserPreferences } from '../types/chat';
+import { ChatRequest, ChatResponse, CourseContactInfo, UserPreferences } from '../types/chat';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
@@ -63,6 +63,27 @@ export async function getChatSessions() {
 
   if (!response.ok) {
     throw new Error(`Failed to fetch sessions: ${response.statusText}`);
+  }
+
+  return response.json();
+}
+
+/**
+ * Fetch stored contact information for a Canvas course.
+ */
+export async function getCourseContactInfo(canvasCourseId: number): Promise<CourseContactInfo> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/courses/canvas/${canvasCourseId}/contact-info`,
+    {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch course contact info: ${response.statusText}`);
   }
 
   return response.json();

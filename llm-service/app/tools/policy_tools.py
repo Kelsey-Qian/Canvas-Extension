@@ -1,8 +1,13 @@
 from langchain_core.tools import tool
 import httpx
 import os
+from app.llm.phi_middleware import anonymize_for_llm
 
 SPRING_BOOT_URL = os.getenv("SPRING_BOOT_URL", "http://localhost:8080")
+
+
+def _sanitize_tool_output(text: str) -> str:
+    return anonymize_for_llm(text) or text
 
 
 @tool
@@ -34,10 +39,10 @@ def get_course_list() -> str:
                     f"Code: {course['courseCode']}"
                 )
 
-            return "\n".join(result)
+            return _sanitize_tool_output("\n".join(result))
 
     except Exception as e:
-        return f"Error fetching courses: {str(e)}"
+        return _sanitize_tool_output(f"Error fetching courses: {str(e)}")
 
 
 @tool
@@ -65,7 +70,9 @@ def get_course_policy(course_id: int) -> str:
             policies = response.json()
 
             if not policies:
-                return f"No policy information found for course {course_id}"
+                return _sanitize_tool_output(
+                    f"No policy information found for course {course_id}"
+                )
 
             result = [f"Found {len(policies)} policy document(s) for course {course_id}:\n"]
             for policy in policies:
@@ -77,10 +84,72 @@ def get_course_policy(course_id: int) -> str:
                 result.append(content[:1000])
                 result.append("\n" + "-" * 50 + "\n")
 
-            return "\n".join(result)
+            return _sanitize_tool_output("\n".join(result))
 
     except Exception as e:
-        return f"Error fetching policy: {str(e)}"
+        return _sanitize_tool_output(f"Error fetching policy: {str(e)}")
+
+
+@tool
+def get_course_contact_info(course_id: int) -> str:
+    """
+    Fetch the stored teaching-team contact details and preferred communication
+    channel for a course.
+
+    Args:
+        course_id: The Canvas course ID
+
+    Returns:
+        A formatted summary of instructor/TA emails and communication guidance
+    """
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            url = f"{SPRING_BOOT_URL}/api/courses/canvas/{course_id}/contact-info"
+            response = client.get(url)
+            response.raise_for_status()
+            contact = response.json()
+
+            result = [f"Course contact info for {contact['courseName']}:"]
+            instructors = contact.get("instructors") or []
+            tas = contact.get("tas") or []
+            if instructors:
+                result.append("- Instructors:")
+                for instructor in instructors:
+                    result.append(
+                        f"  - {instructor.get('name') or 'Unknown'}"
+                        f" ({instructor.get('email') or 'email not found'})"
+                    )
+            else:
+                result.append(f"- Instructor: {contact.get('instructorName') or 'Unknown'}")
+                result.append(
+                    f"- Instructor email: {contact.get('instructorEmail') or 'Not found'}"
+                )
+
+            if tas:
+                result.append("- TAs:")
+                for ta in tas:
+                    result.append(
+                        f"  - {ta.get('name') or 'Unknown'}"
+                        f" ({ta.get('email') or 'email not found'})"
+                    )
+            else:
+                result.append(f"- TA: {contact.get('taName') or 'Unknown'}")
+                result.append(f"- TA email: {contact.get('taEmail') or 'Not found'}")
+
+            result.append(
+                f"- Preferred contact method: {contact.get('preferredContactMethod') or 'Not found'}"
+            )
+            if contact.get("preferredContactNotes"):
+                result.append(f"- Contact notes: {contact['preferredContactNotes']}")
+            if contact.get("recommendedComposeTarget"):
+                result.append(
+                    f"- Recommended compose target: {contact['recommendedComposeTarget']}"
+                )
+
+            return _sanitize_tool_output("\n".join(result))
+
+    except Exception as e:
+        return _sanitize_tool_output(f"Error fetching contact info: {str(e)}")
 
 
 @tool
@@ -102,7 +171,9 @@ def sync_course_policy(course_id: int) -> str:
             response.raise_for_status()
             policies = response.json()
 
-            return f"Successfully synced {len(policies)} policy documents for course {course_id}"
+            return _sanitize_tool_output(
+                f"Successfully synced {len(policies)} policy documents for course {course_id}"
+            )
 
     except Exception as e:
-        return f"Error syncing policy: {str(e)}"
+        return _sanitize_tool_output(f"Error syncing policy: {str(e)}")

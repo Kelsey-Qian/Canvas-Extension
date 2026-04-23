@@ -31,6 +31,7 @@ def send_chat(request: ChatRequest, db: Session = Depends(get_db)):
         thread_id=request.threadId,
         user_id=request.userId,
         course_id=request.courseId,
+        canvas_course_id=request.canvasCourseId,
         message=request.message,
         context_type=request.contextType,
         page_url=request.pageUrl,

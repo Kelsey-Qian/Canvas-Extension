@@ -7,8 +7,10 @@ import com.chatbot.dto.ChatTranscriptMessage;
 import com.chatbot.entity.AppUser;
 import com.chatbot.entity.ChatMessage;
 import com.chatbot.entity.ChatSession;
+import com.chatbot.entity.Course;
 import com.chatbot.repository.ChatMessageRepository;
 import com.chatbot.repository.ChatSessionRepository;
+import com.chatbot.repository.CourseRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.HttpEntity;
@@ -30,6 +32,7 @@ public class ChatService {
 
     private final ChatSessionRepository chatSessionRepository;
     private final ChatMessageRepository chatMessageRepository;
+    private final CourseRepository courseRepository;
     private final CurrentUserService currentUserService;
     private final RestTemplate restTemplate;
     private final String llmServiceUrl;
@@ -37,12 +40,14 @@ public class ChatService {
     public ChatService(
             ChatSessionRepository chatSessionRepository,
             ChatMessageRepository chatMessageRepository,
+            CourseRepository courseRepository,
             CurrentUserService currentUserService,
             RestTemplateBuilder restTemplateBuilder,
             @Value("${llm.service.url:http://localhost:8001}") String llmServiceUrl
     ) {
         this.chatSessionRepository = chatSessionRepository;
         this.chatMessageRepository = chatMessageRepository;
+        this.courseRepository = courseRepository;
         this.currentUserService = currentUserService;
         this.restTemplate = restTemplateBuilder.build();
         this.llmServiceUrl = llmServiceUrl;
@@ -72,6 +77,8 @@ public class ChatService {
      */
     public ChatReplyResponse sendMessage(ChatRequest request) {
         AppUser user = currentUserService.getDefaultUser();
+        Long canvasCourseId = request.courseId();
+        Long localCourseId = resolveLocalCourseId(canvasCourseId);
 
         try {
             HttpHeaders headers = new HttpHeaders();
@@ -81,7 +88,8 @@ public class ChatService {
             Map<String, Object> llmRequest = new java.util.HashMap<>();
             llmRequest.put("threadId", request.threadId());
             llmRequest.put("userId", user.getId());
-            llmRequest.put("courseId", request.courseId());
+            llmRequest.put("courseId", localCourseId);
+            llmRequest.put("canvasCourseId", canvasCourseId);
             llmRequest.put("message", request.message());
             llmRequest.put("contextType", request.contextType());
             llmRequest.put("pageUrl", request.pageUrl());
@@ -129,6 +137,16 @@ public class ChatService {
                 List.of(),
                 List.of()
         );
+    }
+
+    private Long resolveLocalCourseId(Long canvasCourseId) {
+        if (canvasCourseId == null) {
+            return null;
+        }
+
+        return courseRepository.findByCanvasCourseId(canvasCourseId)
+                .map(Course::getId)
+                .orElse(null);
     }
 
     /**
