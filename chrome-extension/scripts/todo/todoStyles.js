@@ -54,12 +54,32 @@ function injectModalStyles() {
       color: #3c3489 !important;
     }
 
+    /* ── User task actions ── */
+    .canvas-exten-todo-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .canvas-exten-todo-edit-btn {
+      background: none;
+      border: none;
+      color: #2463eb;
+      cursor: pointer;
+      font-size: 12px;
+      padding: 0;
+      line-height: 1;
+    }
+    .canvas-exten-todo-edit-btn:hover {
+      text-decoration: underline;
+    }
+
     /* ── Delete button ── */
     .canvas-exten-todo-delete-btn {
       background: none;
       border: none;
       color: #aaa;
-      font-size: 16px;
+      font-size: 12px;
       cursor: pointer;
       padding: 0 2px;
       line-height: 1;

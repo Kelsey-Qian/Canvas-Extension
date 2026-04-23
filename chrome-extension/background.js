@@ -75,6 +75,57 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "updateUserTask") {
+    const task = message.task || {};
+    const payload = {
+      title: task.title,
+      details: task.description || null,
+      courseName: task.course || null,
+      priority: "medium",
+      dueAt: task.due_date || null,
+      reminderEnabled: true
+    };
+
+    fetch(`${TODO_API_BASE_URL}/api/todos/${message.taskId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          let message = `Failed to update todo: ${response.status}`;
+          try {
+            const errorPayload = await response.json();
+            if (errorPayload?.message) {
+              message = errorPayload.message;
+            }
+          } catch (parseError) {
+            // Ignore parse errors and fall back to status-based message.
+          }
+          throw new Error(message);
+        }
+
+        const taskResponse = await response.json();
+        sendResponse({
+          data: {
+            id: taskResponse.id,
+            title: taskResponse.title,
+            description: taskResponse.details || null,
+            course: taskResponse.courseName || null,
+            due_date: taskResponse.dueAt || null,
+            status: taskResponse.status || "pending",
+            source_type: taskResponse.sourceType || "custom"
+          }
+        });
+      })
+      .catch((error) => {
+        console.error("Error updating user task:", error);
+        sendResponse({ data: null, error: error.message || "Failed to update task." });
+      });
+
+    return true;
+  }
+
   if (message.type === "deleteUserTask") {
     fetch(`${TODO_API_BASE_URL}/api/todos/${message.taskId}`, {
       method: "DELETE"

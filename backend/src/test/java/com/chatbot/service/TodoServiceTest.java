@@ -253,6 +253,80 @@ class TodoServiceTest {
     }
 
     /**
+     * Checks that updateTodo updates editable fields for custom tasks.
+     */
+    @Test
+    void updateTodoUpdatesEditableFieldsForCustomTask() {
+        AppUser user = buildUser(21L, "student@example.com");
+        TodoItem todoItem = buildTodo(81L, user, "Original title", LocalDateTime.of(2026, 5, 2, 10, 0));
+        todoItem.setDetails("Old details");
+        TodoRequest request = new TodoRequest(
+                "Updated title",
+                "Updated details",
+                null,
+                "CS 506",
+                "high",
+                "2026-05-03T11:15",
+                true
+        );
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByIdAndUserId(81L, 21L)).thenReturn(Optional.of(todoItem));
+        when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ArgumentCaptor<TodoItem> captor = ArgumentCaptor.forClass(TodoItem.class);
+        todoService.updateTodo(81L, request);
+        verify(todoItemRepository).save(captor.capture());
+
+        assertEquals("Updated title", captor.getValue().getTitle());
+        assertEquals("Updated details", captor.getValue().getDetails());
+        assertEquals(LocalDateTime.of(2026, 5, 3, 11, 15), captor.getValue().getDueAt());
+    }
+
+    /**
+     * Checks that updateTodo rejects non-custom tasks.
+     */
+    @Test
+    void updateTodoThrowsWhenTaskIsNotCustom() {
+        AppUser user = buildUser(22L, "student@example.com");
+        TodoItem todoItem = buildTodo(82L, user, "Canvas task", LocalDateTime.of(2026, 5, 2, 10, 0));
+        todoItem.setSourceType("canvas_external");
+        TodoRequest request = new TodoRequest("Updated", null, null, null, null, null, false);
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByIdAndUserId(82L, 22L)).thenReturn(Optional.of(todoItem));
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> todoService.updateTodo(82L, request)
+        );
+
+        assertEquals("Only custom todos can be edited", exception.getMessage());
+    }
+
+    /**
+     * Checks that updateTodo allows legacy tasks with null sourceType and normalizes them to custom.
+     */
+    @Test
+    void updateTodoAllowsLegacyNullSourceType() {
+        AppUser user = buildUser(23L, "student@example.com");
+        TodoItem todoItem = buildTodo(83L, user, "Legacy task", LocalDateTime.of(2026, 5, 2, 10, 0));
+        todoItem.setSourceType(null);
+        TodoRequest request = new TodoRequest("Legacy updated", null, null, null, null, null, false);
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByIdAndUserId(83L, 23L)).thenReturn(Optional.of(todoItem));
+        when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ArgumentCaptor<TodoItem> captor = ArgumentCaptor.forClass(TodoItem.class);
+        todoService.updateTodo(83L, request);
+        verify(todoItemRepository).save(captor.capture());
+
+        assertEquals("custom", captor.getValue().getSourceType());
+        assertEquals("Legacy updated", captor.getValue().getTitle());
+    }
+
+    /**
      * Checks that markComplete sets status to "completed" and records completedAt timestamp.
      */
     @Test

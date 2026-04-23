@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -51,6 +52,18 @@ public class TodoController {
     @PostMapping
     public TodoResponse createTodo(@RequestBody TodoRequest request) {
         return todoService.createTodo(request);
+    }
+
+    /**
+     * Updates fields for an existing custom todo item.
+     *
+     * @param todoId identifier of the todo to update
+     * @param request todo update payload
+     * @return updated todo response
+     */
+    @PutMapping("/{todoId}")
+    public TodoResponse updateTodo(@PathVariable Long todoId, @RequestBody TodoRequest request) {
+        return todoService.updateTodo(todoId, request);
     }
 
     /**
