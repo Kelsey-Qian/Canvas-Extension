@@ -445,11 +445,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     })
       .then(async (response) => {
         const rawText = await response.text();
-        let payload = {};
+        let payload;
 
         try {
           payload = rawText ? JSON.parse(rawText) : {};
-        } catch (parseError) {
+        } catch {
           payload = {};
         }
 
