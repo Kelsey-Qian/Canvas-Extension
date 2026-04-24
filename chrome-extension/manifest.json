@@ -34,7 +34,6 @@
         "scripts/todo/todoRender.js",
         "scripts/todo/todoModal.js",
         "scripts/todo/todoPanel.js",
-        "scripts/reminder/reminderBanner.js",
         "scripts/react.production.min.js",
         "scripts/content.js",
         "scripts/page-reader.js",
