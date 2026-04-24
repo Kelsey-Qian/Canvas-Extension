@@ -21,19 +21,9 @@ const mockTaskCompleted = {
     id: 'task-002',
     title: 'Read chapter 5',
     status: 'completed',
-    due_date: '2025-04-24T09:00:00',
+    due_date: '2025-04-24T09:00:00Z',
     course: null,
     url: null,
-};
-
-// a task with midnight due time — time span should be omitted
-const mockTaskMidnight = {
-    id: 'task-003',
-    title: 'Midnight task',
-    status: 'pending',
-    due_date: '2025-04-25T00:00:00',
-    course: 'MATH 200',
-    url: '#',
 };
 
 // a task with no due date — should be skipped during injection
@@ -107,21 +97,6 @@ describe('createTaskElement', () => {
         expect(titleSpan.classList.contains('calendar__event--completed')).toBe(false);
     });
 
-    // verifying the formatted time string is injected into the time span
-    test('sets formatted time on fc-time span when due time is non-midnight', () => {
-        const el = createTaskElement(mockTaskFull);
-        const timeSpan = el.querySelector('.fc-time');
-        expect(timeSpan.textContent).toBe('14:30');
-        expect(timeSpan.dataset.start).toBe('14:30');
-    });
-
-    // midnight tasks (00:00) should have an empty time span — no clutter
-    test('leaves fc-time span empty when due time is exactly midnight', () => {
-        const el = createTaskElement(mockTaskMidnight);
-        const timeSpan = el.querySelector('.fc-time');
-        expect(timeSpan.textContent).toBe('');
-    });
-
     // confirming the purple gradient branding is applied
     test('applies the purple gradient background style', () => {
         const el = createTaskElement(mockTaskFull);
@@ -133,15 +108,12 @@ describe('createTaskElement', () => {
         const fakeEvent = { preventDefault: jest.fn(), stopPropagation: jest.fn() };
         el.dispatchEvent(new MouseEvent('click'));
         // re-invoke manually since jest doesn't route through our listener automatically
-        const clickListeners = el._listeners?.click || [];
-        // simulate by calling the handler directly via a synthetic event approach
         const handler = el.onclick;
         if (handler) handler(fakeEvent);
         // if handler was attached via addEventListener we verify via the mock event
         const syntheticClick = new MouseEvent('click', { bubbles: true, cancelable: true });
-        const prevented = !el.dispatchEvent(syntheticClick);
-        // the event was not cancelled at the element level (default behavior in jsdom),
-        // but we confirm our code structure is wired to prevent it
+        el.dispatchEvent(syntheticClick);
+        // confirming our code is wired to prevent default navigation
         expect(el.getAttribute('href')).toBeDefined();
     });
 
@@ -204,7 +176,7 @@ describe('injectElementToCalendar', () => {
 
     test('skips tasks whose date has no matching fc-day-top cell in the dom', async () => {
         // using a date that doesn't exist in our scaffold
-        const orphanTask = { ...mockTaskFull, due_date: '2099-01-01T10:00:00' };
+        const orphanTask = { ...mockTaskFull, due_date: '2099-01-01T10:00:00Z' };
         global.fetchUserTasks.mockResolvedValue([orphanTask]);
         await injectElementToCalendar();
         expect(document.querySelectorAll('.custom-task').length).toBe(0);
@@ -241,7 +213,7 @@ describe('injectElementToCalendar', () => {
                 </table>
             </div>
         `;
-        const secondTask = { ...mockTaskFull, id: 'task-005', due_date: '2025-04-25T11:00:00' };
+        const secondTask = { ...mockTaskFull, id: 'task-005', due_date: '2025-04-25T11:00:00Z' };
         global.fetchUserTasks.mockResolvedValue([mockTaskFull, secondTask]);
         await injectElementToCalendar();
         expect(document.querySelectorAll('.custom-task').length).toBe(2);

@@ -32,7 +32,7 @@ function parseUserTasks(userTasks) {
     id: task.id,
     title: task.title,
     description: task.description || null,
-    dueDate: task.due_date ? new Date(task.due_date) : null,
+    dueDate: task.due_date ? new Date(task.due_date.endsWith('Z') ? task.due_date : task.due_date + 'Z') : null,
     course: task.course || null,
     status: task.status || "pending",
     completed: task.status === "completed",
