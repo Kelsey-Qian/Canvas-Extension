@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS course (
     ta_email VARCHAR(512),
     preferred_contact_method VARCHAR(100),
     preferred_contact_notes VARCHAR(2000),
+    piazza_enabled BOOLEAN,
+    piazza_canvas_url VARCHAR(1024),
+    piazza_last_synced DATETIME,
     last_synced DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP

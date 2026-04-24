@@ -4,6 +4,8 @@ import com.chatbot.dto.ChatReplyResponse;
 import com.chatbot.dto.ChatRequest;
 import com.chatbot.dto.ChatSessionResponse;
 import com.chatbot.dto.ChatTranscriptMessage;
+import com.chatbot.dto.PiazzaFolderSelectionRequest;
+import com.chatbot.dto.PiazzaFolderSelectionResponse;
 import com.chatbot.entity.AppUser;
 import com.chatbot.entity.ChatMessage;
 import com.chatbot.entity.ChatSession;
@@ -83,6 +85,9 @@ public class ChatService {
         try {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
+            if (user.getApiToken() != null && !user.getApiToken().isBlank()) {
+                headers.set("X-Canvas-Token", user.getApiToken());
+            }
 
             // Build request for LLM service (use HashMap to allow null values)
             Map<String, Object> llmRequest = new java.util.HashMap<>();
@@ -137,6 +142,41 @@ public class ChatService {
                 List.of(),
                 List.of()
         );
+    }
+
+    /**
+     * Requests an LLM recommendation for which Piazza folder best fits a draft.
+     *
+     * @param request draft text and available Piazza folder options
+     * @return structured folder recommendation
+     */
+    public PiazzaFolderSelectionResponse selectPiazzaFolder(PiazzaFolderSelectionRequest request) {
+        AppUser user = currentUserService.getDefaultUser();
+
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            if (user.getApiToken() != null && !user.getApiToken().isBlank()) {
+                headers.set("X-Canvas-Token", user.getApiToken());
+            }
+
+            HttpEntity<PiazzaFolderSelectionRequest> entity = new HttpEntity<>(request, headers);
+            PiazzaFolderSelectionResponse response = restTemplate.postForObject(
+                    llmServiceUrl + "/chat/piazza-folder-selection",
+                    entity,
+                    PiazzaFolderSelectionResponse.class
+            );
+
+            return response != null
+                    ? response
+                    : new PiazzaFolderSelectionResponse(null, null, false);
+        } catch (Exception e) {
+            return new PiazzaFolderSelectionResponse(
+                    null,
+                    "Folder selection service is currently unavailable.",
+                    false
+            );
+        }
     }
 
     private Long resolveLocalCourseId(Long canvasCourseId) {

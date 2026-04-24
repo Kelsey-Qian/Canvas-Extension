@@ -3,6 +3,8 @@ package com.chatbot.controller;
 import com.chatbot.dto.ChatReplyResponse;
 import com.chatbot.dto.ChatRequest;
 import com.chatbot.dto.ChatSessionResponse;
+import com.chatbot.dto.PiazzaFolderSelectionRequest;
+import com.chatbot.dto.PiazzaFolderSelectionResponse;
 import com.chatbot.service.ChatService;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,5 +48,18 @@ public class ChatController {
     @PostMapping("/messages")
     public ChatReplyResponse sendMessage(@RequestBody ChatRequest request) {
         return chatService.sendMessage(request);
+    }
+
+    /**
+     * Chooses the most appropriate Piazza folder for a generated draft.
+     *
+     * @param request draft text and visible Piazza folders
+     * @return structured folder recommendation from the LLM service
+     */
+    @PostMapping("/piazza/folder-selection")
+    public PiazzaFolderSelectionResponse selectPiazzaFolder(
+            @RequestBody PiazzaFolderSelectionRequest request
+    ) {
+        return chatService.selectPiazzaFolder(request);
     }
 }

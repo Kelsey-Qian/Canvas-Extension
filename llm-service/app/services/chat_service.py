@@ -21,9 +21,15 @@ from app.prompts.email_prompt import (
     EMAIL_INTENT_CLASSIFICATION_PROMPT,
     EMAIL_RECIPIENT_SELECTION_PROMPT,
 )
+from app.prompts.piazza_prompt import PIAZZA_DRAFT_GENERATION_PROMPT
+from app.request_context import request_context
 
 SPRING_BOOT_URL = os.getenv("SPRING_BOOT_URL", "http://localhost:8080")
 PAGE_CONTEXT_MAX_CHARS = 4000
+PIAZZA_DRAFT_PATTERN = re.compile(
+    r"PIAZZA_DRAFT\s*Title:\s*(.+?)\s*Body:\s*([\s\S]*?)\s*END_PIAZZA_DRAFT",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -45,6 +51,15 @@ class DraftResolution:
     direct_response: str | None = None
 
 
+@dataclass
+class ResolvedCourse:
+    canvas_course_id: int
+    course_name: str
+    course_code: str | None = None
+    piazza_enabled: bool | None = None
+    piazza_canvas_url: str | None = None
+
+
 class ChatService:
     def __init__(self):
         self.agent = get_chat_agent()
@@ -57,6 +72,10 @@ class ChatService:
             temperature=0,
         )
         self.email_drafter = ChatOpenAI(
+            model=settings.model_name,
+            temperature=0.3,
+        )
+        self.piazza_drafter = ChatOpenAI(
             model=settings.model_name,
             temperature=0.3,
         )
@@ -73,6 +92,7 @@ class ChatService:
         page_url: str | None,
         title: str | None,
         page_context: str | None = None,
+        canvas_token: str | None = None,
     ):
         """
         Process a chat message and persist the conversation to the database.
@@ -118,9 +138,9 @@ class ChatService:
 
         citations = self._build_citations(thread_id, context_type, page_url, canvas_course_id)
 
-        with phi_session():
+        with phi_session(), request_context(canvas_token):
             recent_thread_messages = self._get_recent_thread_messages(db, session.id)
-            draft_resolution = self._resolve_email_draft_request(
+            piazza_resolution = self._resolve_piazza_draft_request(
                 canvas_course_id=canvas_course_id,
                 message=message,
                 recent_thread_messages=recent_thread_messages,
@@ -129,35 +149,50 @@ class ChatService:
                 page_context=page_context,
             )
 
-            if draft_resolution.direct_response is not None:
+            if piazza_resolution.direct_response is not None:
                 answer = (
-                    deanonymize_from_llm(draft_resolution.direct_response)
-                    or draft_resolution.direct_response
+                    deanonymize_from_llm(piazza_resolution.direct_response)
+                    or piazza_resolution.direct_response
                 )
             else:
-                anonymized_message = anonymize_for_llm(message) or message
-                anonymized_page_context = anonymize_for_llm(page_context)
-                full_message = self._build_agent_message(
-                    anonymized_message=anonymized_message,
-                    anonymized_page_context=anonymized_page_context,
+                draft_resolution = self._resolve_email_draft_request(
+                    canvas_course_id=canvas_course_id,
+                    message=message,
+                    recent_thread_messages=recent_thread_messages,
                     context_type=context_type,
                     page_url=page_url,
-                    canvas_course_id=canvas_course_id,
+                    page_context=page_context,
                 )
 
-                config = {"configurable": {"thread_id": thread_id}}
-                result = self.agent.invoke(
-                    {"messages": [{"role": "user", "content": full_message}]},
-                    config=config,
-                )
+                if draft_resolution.direct_response is not None:
+                    answer = (
+                        deanonymize_from_llm(draft_resolution.direct_response)
+                        or draft_resolution.direct_response
+                    )
+                else:
+                    anonymized_message = anonymize_for_llm(message) or message
+                    anonymized_page_context = anonymize_for_llm(page_context)
+                    full_message = self._build_agent_message(
+                        anonymized_message=anonymized_message,
+                        anonymized_page_context=anonymized_page_context,
+                        context_type=context_type,
+                        page_url=page_url,
+                        canvas_course_id=canvas_course_id,
+                    )
 
-                messages = result["messages"]
-                raw_answer = (
-                    self._extract_text_content(messages[-1].content)
-                    if messages
-                    else "No response generated."
-                )
-                answer = deanonymize_from_llm(raw_answer) or raw_answer
+                    config = {"configurable": {"thread_id": thread_id}}
+                    result = self.agent.invoke(
+                        {"messages": [{"role": "user", "content": full_message}]},
+                        config=config,
+                    )
+
+                    messages = result["messages"]
+                    raw_answer = (
+                        self._extract_text_content(messages[-1].content)
+                        if messages
+                        else "No response generated."
+                    )
+                    answer = deanonymize_from_llm(raw_answer) or raw_answer
 
         assistant_message = ChatMessage(
             session_id=session.id,
@@ -183,6 +218,9 @@ class ChatService:
         page_url: str | None,
         page_context: str | None,
     ) -> DraftResolution:
+        if self._is_piazza_draft_request(message):
+            return DraftResolution()
+
         if canvas_course_id is None:
             return DraftResolution()
 
@@ -248,12 +286,451 @@ class ChatService:
         try:
             with httpx.Client(timeout=10.0) as client:
                 response = client.get(
-                    f"{SPRING_BOOT_URL}/api/courses/canvas/{canvas_course_id}/contact-info"
+                    f"{SPRING_BOOT_URL}/api/courses/canvas/{canvas_course_id}/contact-info",
+                    headers=self._build_backend_headers(),
                 )
                 response.raise_for_status()
                 return response.json()
         except Exception:
             return None
+
+    def _resolve_piazza_draft_request(
+        self,
+        canvas_course_id: int | None,
+        message: str,
+        recent_thread_messages: list[dict[str, str]],
+        context_type: str | None,
+        page_url: str | None,
+        page_context: str | None,
+    ) -> DraftResolution:
+        clarification_turn = self._is_piazza_course_clarification_turn(
+            recent_thread_messages
+        )
+        if not clarification_turn and not self._is_piazza_draft_request(message):
+            return DraftResolution()
+
+        effective_request = message
+        draft_recent_thread_messages = list(recent_thread_messages)
+        if clarification_turn:
+            prior_request = self._find_recent_piazza_request(
+                recent_thread_messages, message
+            )
+            if not prior_request:
+                return DraftResolution()
+            effective_request = prior_request
+            if (
+                draft_recent_thread_messages
+                and draft_recent_thread_messages[-1]["role"] == "user"
+                and draft_recent_thread_messages[-1]["content"] == message
+            ):
+                draft_recent_thread_messages = draft_recent_thread_messages[:-1]
+
+        resolved_course = self._resolve_piazza_course(message)
+        if resolved_course is None:
+            return DraftResolution(
+                direct_response=self._build_choose_piazza_course_response(
+                    self._fetch_available_courses(),
+                    message,
+                )
+            )
+
+        if resolved_course.piazza_enabled is False or (
+            resolved_course.piazza_enabled is None
+            and not resolved_course.piazza_canvas_url
+        ):
+            return DraftResolution(
+                direct_response=self._build_piazza_not_available_response(
+                    resolved_course,
+                    message,
+                )
+            )
+
+        contact_info = (
+            self._fetch_course_contact_info(resolved_course.canvas_course_id)
+            if resolved_course.canvas_course_id is not None
+            else None
+        )
+        draft = self._generate_piazza_draft(
+            message=effective_request,
+            recent_thread_messages=draft_recent_thread_messages,
+            context_type=context_type,
+            page_url=page_url,
+            page_context=page_context,
+            contact_info=contact_info,
+        )
+        return DraftResolution(
+            direct_response=self._attach_piazza_course_metadata(draft, resolved_course)
+        )
+
+    def _fetch_available_courses(self, force_sync: bool = False) -> list[dict]:
+        try:
+            with httpx.Client(timeout=30.0 if force_sync else 10.0) as client:
+                if force_sync:
+                    response = client.post(
+                        f"{SPRING_BOOT_URL}/api/courses/sync",
+                        headers=self._build_backend_headers(),
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
+                else:
+                    response = client.get(
+                        f"{SPRING_BOOT_URL}/api/courses",
+                        headers=self._build_backend_headers(),
+                    )
+                    response.raise_for_status()
+                    payload = response.json()
+                    if not payload:
+                        return self._fetch_available_courses(force_sync=True)
+
+                return payload if isinstance(payload, list) else []
+        except Exception:
+            return []
+
+    def _resolve_piazza_course(self, course_hint: str) -> ResolvedCourse | None:
+        courses = self._fetch_available_courses()
+        matched_course = self._match_course_from_message(course_hint, courses)
+
+        if matched_course is None:
+            refreshed_courses = self._fetch_available_courses(force_sync=True)
+            matched_course = self._match_course_from_message(
+                course_hint, refreshed_courses
+            )
+        elif self._course_requires_piazza_refresh(matched_course):
+            refreshed_courses = self._fetch_available_courses(force_sync=True)
+            matched_course = self._find_course_by_canvas_id(
+                refreshed_courses,
+                matched_course.get("canvasCourseId"),
+            ) or self._match_course_from_message(course_hint, refreshed_courses)
+
+        return self._course_from_payload(matched_course)
+
+    def _match_course_from_message(
+        self,
+        course_hint: str,
+        courses: list[dict],
+    ) -> dict | None:
+        normalized_hint = self._normalize_match_text(course_hint)
+        if not normalized_hint or not courses:
+            return None
+
+        compact_hint = normalized_hint.replace(" ", "")
+        scored_courses: list[tuple[dict, int]] = []
+        for course in courses:
+            score = self._score_course_against_message(
+                normalized_hint,
+                compact_hint,
+                course,
+            )
+            if score > 0:
+                scored_courses.append((course, score))
+
+        if not scored_courses:
+            return None
+
+        scored_courses.sort(key=lambda item: item[1], reverse=True)
+        best_course, best_score = scored_courses[0]
+        second_best_score = scored_courses[1][1] if len(scored_courses) > 1 else 0
+
+        if best_score < 150 or best_score == second_best_score:
+            return None
+
+        return best_course
+
+    def _score_course_against_message(
+        self,
+        normalized_hint: str,
+        compact_hint: str,
+        course: dict,
+    ) -> int:
+        hint_tokens = set(normalized_hint.split())
+        best_score = 0
+
+        for alias in self._build_course_aliases(course):
+            normalized_alias = self._normalize_match_text(alias)
+            if not normalized_alias:
+                continue
+
+            compact_alias = normalized_alias.replace(" ", "")
+            has_digits = any(character.isdigit() for character in compact_alias)
+
+            if self._contains_phrase(normalized_hint, normalized_alias):
+                best_score = max(best_score, 320 if has_digits else 220)
+
+            if compact_alias and has_digits and compact_alias in compact_hint:
+                best_score = max(best_score, 280)
+
+            alias_tokens = [
+                token
+                for token in normalized_alias.split()
+                if len(token) >= 2 or token.isdigit()
+            ]
+            if alias_tokens and all(token in hint_tokens for token in alias_tokens):
+                best_score = max(best_score, 170 if has_digits else 120)
+
+        return best_score
+
+    def _build_course_aliases(self, course: dict) -> set[str]:
+        aliases: set[str] = set()
+
+        for raw_value in (course.get("name"), course.get("courseCode")):
+            normalized_value = self._normalize_match_text(raw_value)
+            if not normalized_value:
+                continue
+
+            aliases.add(normalized_value)
+            aliases.add(normalized_value.replace(" ", ""))
+            aliases.update(self._extract_course_number_aliases(raw_value))
+
+            tokens = normalized_value.split()
+            letter_tokens = [token for token in tokens if token.isalpha()]
+            digit_tokens = [token for token in tokens if token.isdigit()]
+            if letter_tokens and digit_tokens:
+                acronym = "".join(token[0] for token in letter_tokens if token)
+                course_number = digit_tokens[0]
+                if len(acronym) >= 2:
+                    aliases.add(f"{acronym} {course_number}")
+                    aliases.add(f"{acronym}{course_number}")
+
+        return {alias for alias in aliases if alias}
+
+    def _extract_course_number_aliases(self, raw_value: str | None) -> set[str]:
+        normalized_source = self._normalize_course_alias_source(raw_value)
+        if not normalized_source:
+            return set()
+
+        tokens = normalized_source.split()
+        course_number_index = next(
+            (
+                index
+                for index, token in enumerate(tokens)
+                if token.isdigit() and len(token) >= 3
+            ),
+            None,
+        )
+        if course_number_index is None:
+            return set()
+
+        course_number = tokens[course_number_index].lstrip("0") or tokens[
+            course_number_index
+        ]
+        department_candidates: list[str] = []
+
+        if (
+            course_number_index >= 2
+            and tokens[course_number_index - 2].isalpha()
+            and tokens[course_number_index - 1].isalpha()
+        ):
+            department_candidates.append(
+                f"{tokens[course_number_index - 2]} {tokens[course_number_index - 1]}"
+            )
+
+        if course_number_index >= 1 and tokens[course_number_index - 1].isalpha():
+            single_token_department = tokens[course_number_index - 1]
+            if not department_candidates or len(single_token_department) >= 4:
+                department_candidates.append(single_token_department)
+
+        aliases: set[str] = set()
+        for department in department_candidates:
+            for department_alias in self._expand_department_aliases(department):
+                aliases.add(f"{department_alias} {course_number}")
+                aliases.add(f"{department_alias}{course_number}")
+
+        return aliases
+
+    def _normalize_course_alias_source(self, value: str | None) -> str:
+        if not value:
+            return ""
+
+        normalized = unicodedata.normalize("NFKD", value)
+        without_marks = "".join(
+            character for character in normalized if not unicodedata.combining(character)
+        )
+        separated = re.sub(r"([a-zA-Z])(\d)", r"\1 \2", without_marks)
+        separated = re.sub(r"(\d)([a-zA-Z])", r"\1 \2", separated)
+        lowered = separated.casefold()
+        collapsed = re.sub(r"[^a-z0-9]+", " ", lowered)
+        return re.sub(r"\s+", " ", collapsed).strip()
+
+    def _expand_department_aliases(self, department: str) -> set[str]:
+        normalized_department = self._normalize_match_text(department)
+        if not normalized_department:
+            return set()
+
+        aliases = {
+            normalized_department,
+            normalized_department.replace(" ", ""),
+        }
+
+        department_tokens = normalized_department.split()
+        if len(department_tokens) >= 2:
+            acronym = "".join(token[0] for token in department_tokens if token)
+            if len(acronym) >= 2:
+                aliases.add(acronym)
+
+        compact_department = normalized_department.replace(" ", "")
+        if compact_department in {"compsci", "computerscience", "computersciences"}:
+            aliases.update(
+                {
+                    "cs",
+                    "comp sci",
+                    "compsci",
+                    "computer science",
+                    "computer sciences",
+                }
+            )
+        elif normalized_department == "comp sci":
+            aliases.update({"cs", "compsci", "computer science", "computer sciences"})
+
+        return {alias for alias in aliases if alias}
+
+    def _course_requires_piazza_refresh(self, course: dict) -> bool:
+        return (
+            course.get("piazzaEnabled") is None
+            and not (course.get("piazzaCanvasUrl") or "").strip()
+        )
+
+    def _find_course_by_canvas_id(
+        self,
+        courses: list[dict],
+        canvas_course_id: int | None,
+    ) -> dict | None:
+        if canvas_course_id is None:
+            return None
+
+        return next(
+            (
+                course
+                for course in courses
+                if course.get("canvasCourseId") == canvas_course_id
+            ),
+            None,
+        )
+
+    def _course_from_payload(self, payload: dict | None) -> ResolvedCourse | None:
+        if not payload:
+            return None
+
+        canvas_course_id = payload.get("canvasCourseId")
+        if not isinstance(canvas_course_id, int):
+            return None
+
+        return ResolvedCourse(
+            canvas_course_id=canvas_course_id,
+            course_name=str(payload.get("name") or f"Canvas course {canvas_course_id}"),
+            course_code=payload.get("courseCode"),
+            piazza_enabled=payload.get("piazzaEnabled"),
+            piazza_canvas_url=(payload.get("piazzaCanvasUrl") or None),
+        )
+
+    def _is_piazza_course_clarification_turn(
+        self,
+        recent_thread_messages: list[dict[str, str]],
+    ) -> bool:
+        if len(recent_thread_messages) < 2:
+            return False
+
+        previous_message = recent_thread_messages[-2]
+        if previous_message["role"] != "assistant":
+            return False
+
+        previous_content = previous_message["content"] or ""
+        normalized_previous = self._normalize_match_text(previous_content)
+        if normalized_previous.startswith("which course should i post this piazza draft to"):
+            return True
+
+        return (
+            "\uBB34\uC2A8 \uCF54\uC2A4 \uD53C\uC544\uC790\uC5D0 \uC62C\uB9B4\uAE4C\uC694"
+            in previous_content
+        )
+
+    def _find_recent_piazza_request(
+        self,
+        recent_thread_messages: list[dict[str, str]],
+        current_message: str,
+    ) -> str | None:
+        recent_context = list(recent_thread_messages)
+        if (
+            recent_context
+            and recent_context[-1]["role"] == "user"
+            and recent_context[-1]["content"] == current_message
+        ):
+            recent_context = recent_context[:-1]
+
+        for item in reversed(recent_context):
+            if item["role"] == "user" and self._is_piazza_draft_request(
+                item["content"]
+            ):
+                return item["content"]
+
+        return None
+
+    def _build_choose_piazza_course_response(
+        self,
+        courses: list[dict],
+        message: str,
+    ) -> str:
+        prefers_korean = self._message_prefers_korean(message)
+        course_lines = []
+        for course in courses[:8]:
+            course_name = course.get("name") or f"Canvas course {course.get('canvasCourseId')}"
+            course_code = course.get("courseCode")
+            if course_code and course_code not in course_name:
+                course_name = f"{course_name} ({course_code})"
+            course_lines.append(f"- {course_name}")
+
+        if prefers_korean:
+            if not course_lines:
+                return (
+                    "\uBB34\uC2A8 \uCF54\uC2A4 \uD53C\uC544\uC790\uC5D0 "
+                    "\uC62C\uB9B4\uAE4C\uC694?\n\n"
+                    "\uC544\uC9C1 \uB3D9\uAE30\uD654\uB41C Canvas \uCF54\uC2A4\uB97C "
+                    "\uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4."
+                )
+            return (
+                "\uBB34\uC2A8 \uCF54\uC2A4 \uD53C\uC544\uC790\uC5D0 \uC62C\uB9B4\uAE4C\uC694?\n\n"
+                + "\n".join(course_lines)
+            )
+
+        if not course_lines:
+            return (
+                "Which course should I post this Piazza draft to?\n\n"
+                "I could not load your synced Canvas courses yet."
+            )
+
+        return "Which course should I post this Piazza draft to?\n\n" + "\n".join(
+            course_lines
+        )
+
+    def _build_piazza_not_available_response(
+        self,
+        course: ResolvedCourse,
+        message: str,
+    ) -> str:
+        if self._message_prefers_korean(message):
+            return (
+                f"{course.course_name} \uCF54\uC2A4\uB294 Piazza\uAC00 "
+                "\uB4F1\uB85D\uB418\uC9C0 \uC54A\uC740 \uCF54\uC2A4\uC785\uB2C8\uB2E4."
+            )
+
+        return f"{course.course_name} does not have Piazza registered in Canvas."
+
+    def _attach_piazza_course_metadata(
+        self,
+        draft: str,
+        course: ResolvedCourse,
+    ) -> str:
+        safe_course_name = (course.course_name or "").replace("\n", " ").strip()
+        return (
+            "PIAZZA_COURSE\n"
+            f"CanvasCourseId: {course.canvas_course_id}\n"
+            f"CourseName: {safe_course_name}\n"
+            f"PiazzaCanvasUrl: {course.piazza_canvas_url or ''}\n"
+            "END_PIAZZA_COURSE\n"
+            f"{draft}"
+        )
+
+    def _message_prefers_korean(self, message: str) -> bool:
+        return bool(re.search(r"[\uac00-\ud7a3]", message or ""))
 
     def _build_contact_candidates(self, contact_info: dict) -> list[ContactCandidate]:
         contacts: list[ContactCandidate] = []
@@ -516,6 +993,58 @@ class ChatService:
         normalized_draft = self._normalize_email_draft_salutation(draft, contact)
         return self._attach_email_recipient_metadata(normalized_draft, contact)
 
+    def _generate_piazza_draft(
+        self,
+        message: str,
+        recent_thread_messages: list[dict[str, str]],
+        context_type: str | None,
+        page_url: str | None,
+        page_context: str | None,
+        contact_info: dict | None,
+    ) -> str:
+        recent_context = list(recent_thread_messages)
+        if recent_context and recent_context[-1]["role"] == "user" and recent_context[-1]["content"] == message:
+            recent_context = recent_context[:-1]
+
+        page_excerpt = page_context[:PAGE_CONTEXT_MAX_CHARS] if page_context else None
+        requested_output_language = self._infer_requested_output_language(message)
+        topic_request = self._extract_piazza_topic_request(message)
+        payload = {
+            "course_name": contact_info.get("courseName") if contact_info else None,
+            "preferred_contact_method": contact_info.get("preferredContactMethod") if contact_info else None,
+            "preferred_contact_notes": (
+                anonymize_for_llm(contact_info.get("preferredContactNotes"))
+                or contact_info.get("preferredContactNotes")
+            )
+            if contact_info
+            else None,
+            "latest_user_request": anonymize_for_llm(message) or message,
+            "topic_request": anonymize_for_llm(topic_request) or topic_request,
+            "requested_output_language": requested_output_language,
+            "recent_thread_messages": [
+                {
+                    "role": item["role"],
+                    "content": anonymize_for_llm(item["content"]) or item["content"],
+                }
+                for item in recent_context[-5:]
+                if item["content"] and not item["content"].isspace()
+            ],
+            "canvas_context": {
+                "context_type": context_type,
+                "page_url": page_url,
+                "current_page_excerpt": anonymize_for_llm(page_excerpt) or page_excerpt,
+            },
+        }
+
+        response = self.piazza_drafter.invoke(
+            [
+                ("system", PIAZZA_DRAFT_GENERATION_PROMPT),
+                ("human", json.dumps(payload, ensure_ascii=False, indent=2)),
+            ]
+        )
+        raw_draft = self._extract_text_content(response.content)
+        return self._normalize_piazza_draft(raw_draft)
+
     def _get_recent_thread_messages(self, db: Session, session_id: int) -> list[dict[str, str]]:
         recent_messages = (
             db.query(ChatMessage)
@@ -562,6 +1091,167 @@ class ChatService:
 
         return full_message
 
+    def _infer_requested_output_language(self, message: str) -> str | None:
+        raw_message = (message or "").casefold()
+
+        if any(
+            marker in raw_message
+            for marker in ("\uC601\uC5B4\uB85C", "\uC601\uBB38\uC73C\uB85C")
+        ):
+            return "English"
+
+        if any(
+            marker in raw_message
+            for marker in ("\uD55C\uAD6D\uC5B4\uB85C", "\uD55C\uAE00\uB85C")
+        ):
+            return "Korean"
+
+        english_markers = (
+            "in english",
+            "english please",
+            "write in english",
+            "draft in english",
+            "english version",
+            "영어로",
+            "영문으로",
+        )
+        korean_markers = (
+            "in korean",
+            "korean please",
+            "write in korean",
+            "draft in korean",
+            "korean version",
+            "한국어로",
+            "한글로",
+        )
+
+        if any(marker in raw_message for marker in english_markers):
+            return "English"
+
+        if any(marker in raw_message for marker in korean_markers):
+            return "Korean"
+
+        return None
+
+    def _extract_piazza_topic_request(self, message: str) -> str:
+        # Simply return the original message - let the LLM handle extraction
+        return (message or "").strip()
+
+    def _is_pure_piazza_instruction_segment(self, segment: str) -> bool:
+        if not self._is_piazza_draft_request(segment):
+            return False
+
+        cleaned_segment = self._strip_piazza_instruction_phrases(segment)
+        normalized_segment = self._normalize_match_text(cleaned_segment)
+        token_count = len(normalized_segment.split()) if normalized_segment else 0
+        return token_count <= 3
+
+    def _strip_piazza_instruction_phrases(self, value: str) -> str:
+        cleaned_value = value or ""
+        patterns = (
+            r"\b(?:in english|in korean|english please|korean please|write|draft|compose|create|make|post)\b",
+            r"(?:영어로|영문으로|한국어로|한글로|작성해줘|작성해주세요|작성해 줘|써줘|써 줘|만들어줘|만들어 줘|초안|게시|올려줘|올려 줘)",
+            r"\b(?:piazza|discussion(?:\s+board)?|discussion post|ed discussion|ed post|question)\b",
+            r"(?:피아자|피아짜|게시판|토론 게시판|질문글|질문 글)",
+        )
+
+        for pattern in patterns:
+            cleaned_value = re.sub(pattern, " ", cleaned_value, flags=re.IGNORECASE)
+
+        return re.sub(r"\s+", " ", cleaned_value).strip(" .,!?:;-")
+
+    def _is_piazza_draft_request(self, message: str) -> bool:
+        raw_message = (message or "").casefold()
+        normalized_message = self._normalize_match_text(message)
+
+        if not raw_message.strip() and not normalized_message:
+            return False
+
+        explicit_korean_platform_markers = (
+            "\uD53C\uC544\uC790",
+            "\uD1A0\uB860 \uAC8C\uC2DC\uD310",
+            "\uAC8C\uC2DC\uD310",
+        )
+        explicit_korean_action_markers = (
+            "\uC791\uC131",
+            "\uCD08\uC548",
+            "\uB9CC\uB4E4",
+            "\uC9C8\uBB38",
+            "\uAE00",
+            "\uC62C\uB824",
+        )
+        if any(
+            marker in raw_message for marker in explicit_korean_platform_markers
+        ) and any(marker in raw_message for marker in explicit_korean_action_markers):
+            return True
+
+        english_platform_markers = (
+            "piazza",
+            "discussion board",
+            "discussion post",
+            "ed discussion",
+            "ed post",
+        )
+        english_action_markers = (
+            "draft",
+            "write",
+            "compose",
+            "create",
+            "make",
+            "turn this into",
+            "turn that into",
+            "post",
+            "question",
+            "ask",
+        )
+        korean_platform_markers = (
+            "piazza",
+            "피아자",
+            "피아짜",
+            "토론 게시판",
+            "게시판",
+            "discussion",
+        )
+        korean_action_markers = (
+            "작성",
+            "초안",
+            "써",
+            "질문",
+            "글",
+            "게시",
+            "올려",
+            "올릴",
+            "포스트",
+        )
+
+        english_match = any(
+            marker in normalized_message for marker in english_platform_markers
+        ) and any(marker in normalized_message for marker in english_action_markers)
+        korean_match = any(marker in raw_message for marker in korean_platform_markers) and any(
+            marker in raw_message for marker in korean_action_markers
+        )
+
+        if english_match or korean_match:
+            return True
+
+        # Treat direct "piazza + draft/post" requests as Piazza even when the
+        # surrounding text is multilingual and normalization strips key tokens.
+        return "piazza" in raw_message and any(
+            marker in raw_message
+            for marker in (
+                "draft",
+                "post",
+                "write",
+                "compose",
+                "create",
+                "작성",
+                "초안",
+                "질문",
+                "게시",
+                "올려",
+            )
+        )
+
     def _extract_text_content(self, content) -> str:
         if isinstance(content, str):
             return content
@@ -576,6 +1266,39 @@ class ChatService:
             return "\n".join(part for part in text_parts if part)
 
         return str(content)
+
+    def _normalize_piazza_draft(self, draft: str) -> str:
+        match = PIAZZA_DRAFT_PATTERN.search(draft)
+        if match:
+            title = match.group(1).strip()
+            body = match.group(2).strip()
+            return (
+                "PIAZZA_DRAFT\n"
+                f"Title: {title}\n"
+                "Body:\n"
+                f"{body}\n"
+                "END_PIAZZA_DRAFT"
+            )
+
+        cleaned_draft = draft.strip()
+        if not cleaned_draft:
+            cleaned_draft = "Could someone clarify this question?"
+
+        return (
+            "PIAZZA_DRAFT\n"
+            "Title: Question about the course\n"
+            "Body:\n"
+            f"{cleaned_draft}\n"
+            "END_PIAZZA_DRAFT"
+        )
+
+    def _build_backend_headers(self) -> dict[str, str]:
+        from app.request_context import get_canvas_token
+
+        canvas_token = get_canvas_token()
+        if not canvas_token:
+            return {}
+        return {"X-Canvas-Token": canvas_token}
 
     def _build_choose_recipient_response(
         self,

@@ -1,10 +1,11 @@
 package com.chatbot.service;
 
-import com.chatbot.dto.CourseContactPersonResponse;
 import com.chatbot.dto.CourseContactInfoResponse;
+import com.chatbot.dto.CourseContactPersonResponse;
 import com.chatbot.dto.CourseResponse;
 import com.chatbot.entity.Course;
 import com.chatbot.model.CanvasCourse;
+import com.chatbot.model.CanvasTab;
 import com.chatbot.repository.CourseDocumentRepository;
 import com.chatbot.repository.CourseRepository;
 import org.springframework.stereotype.Service;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Manages locally cached course records and Canvas synchronization.
@@ -20,6 +22,7 @@ import java.util.List;
 @Service
 public class CourseService {
     private static final String MISSING_CONTACT_VALUE = "__NULL_CONTACT__";
+    private static final String PIAZZA_KEYWORD = "piazza";
 
     private final CourseRepository courseRepository;
     private final CourseDocumentRepository courseDocumentRepository;
@@ -67,6 +70,7 @@ public class CourseService {
             course.setCourseCode(remoteCourse.courseCode());
             course.setTermName("Canvas sync");
             course.setLastSynced(LocalDateTime.now());
+            syncPiazzaMetadata(course, remoteCourse.id());
             courseRepository.save(course);
         }
         return getCourses();
@@ -116,7 +120,9 @@ public class CourseService {
                 course.getCanvasCourseId(),
                 course.getCourseName(),
                 course.getCourseCode(),
-                course.getTermName()
+                course.getTermName(),
+                course.getPiazzaEnabled(),
+                course.getPiazzaCanvasUrl()
         );
     }
 
@@ -156,6 +162,34 @@ public class CourseService {
                 instructors,
                 tas
         );
+    }
+
+    private void syncPiazzaMetadata(Course course, Long canvasCourseId) {
+        List<CanvasTab> courseTabs = canvasService.getCourseTabs(canvasCourseId);
+        CanvasTab piazzaTab = courseTabs.stream()
+                .filter(this::isPiazzaTab)
+                .findFirst()
+                .orElse(null);
+
+        course.setPiazzaEnabled(piazzaTab != null);
+        course.setPiazzaCanvasUrl(piazzaTab != null ? normalize(piazzaTab.htmlUrl()) : null);
+        course.setPiazzaLastSynced(LocalDateTime.now());
+    }
+
+    private boolean isPiazzaTab(CanvasTab tab) {
+        if (tab == null) {
+            return false;
+        }
+
+        String combinedText = String.join(
+                " ",
+                defaultString(tab.id()),
+                defaultString(tab.label()),
+                defaultString(tab.type()),
+                defaultString(tab.htmlUrl())
+        ).toLowerCase(Locale.ROOT);
+
+        return combinedText.contains(PIAZZA_KEYWORD);
     }
 
     private boolean hasContactMetadata(Course course) {
@@ -262,14 +296,27 @@ public class CourseService {
     private String firstAnyContactEmail(List<CourseContactPersonResponse>... contactLists) {
         for (List<CourseContactPersonResponse> contacts : contactLists) {
             String email = contacts.stream()
-                .map(CourseContactPersonResponse::email)
-                .filter(value -> value != null && !value.isBlank())
-                .findFirst()
-                .orElse(null);
+                    .map(CourseContactPersonResponse::email)
+                    .filter(value -> value != null && !value.isBlank())
+                    .findFirst()
+                    .orElse(null);
             if (email != null) {
                 return email;
             }
         }
         return null;
+    }
+
+    private String normalize(String value) {
+        if (value == null) {
+            return null;
+        }
+
+        String trimmed = value.trim();
+        return trimmed.isBlank() ? null : trimmed;
+    }
+
+    private String defaultString(String value) {
+        return value == null ? "" : value;
     }
 }

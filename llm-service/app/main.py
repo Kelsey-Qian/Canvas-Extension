@@ -8,6 +8,9 @@ import os
 from app.database import get_db, engine
 from app.api.routes.chat import router as chat_router
 from app.api.routes.contact_extraction import router as contact_extraction_router
+from app.api.routes.piazza_folder_selection import (
+    router as piazza_folder_selection_router,
+)
 from app.core.config import settings
 
 # Initialize LangSmith tracing
@@ -40,6 +43,7 @@ app.add_middleware(
 
 app.include_router(chat_router, prefix="/chat", tags=["chat"])
 app.include_router(contact_extraction_router, prefix="/extract", tags=["extract"])
+app.include_router(piazza_folder_selection_router, prefix="/chat", tags=["chat"])
 
 @app.get("/")
 async def root():

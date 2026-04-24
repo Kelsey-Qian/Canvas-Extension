@@ -10,6 +10,20 @@ from app.tools.policy_tools import (
     sync_course_policy,
 )
 from app.tools.assignment_tools import get_course_assignments, sync_course_assignments
+from app.tools.todo_tools import (
+    create_todo,
+    delete_todo,
+    get_todos,
+    mark_todo_complete,
+    mark_todo_incomplete,
+    update_todo,
+)
+from app.tools.reminder_tools import (
+    dismiss_reminder,
+    get_active_reminders,
+    get_reminder_rule,
+    update_reminder_rule,
+)
 
 _checkpointer = InMemorySaver()
 
@@ -29,6 +43,16 @@ def get_chat_agent():
             sync_course_policy,
             get_course_assignments,
             sync_course_assignments,
+            get_todos,
+            create_todo,
+            update_todo,
+            mark_todo_complete,
+            mark_todo_incomplete,
+            delete_todo,
+            get_active_reminders,
+            get_reminder_rule,
+            update_reminder_rule,
+            dismiss_reminder,
         ],
         system_prompt=SYSTEM_PROMPT,
         checkpointer=_checkpointer,

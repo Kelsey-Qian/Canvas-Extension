@@ -31,6 +31,11 @@ if [ -f /schema/02-course-contact-fields.sql ]; then
   mysql --force -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" < /schema/02-course-contact-fields.sql
 fi
 
+if [ -f /schema/03-course-piazza-fields.sql ]; then
+  echo "Applying course Piazza metadata patch to ${DB_NAME}..."
+  mysql --force -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" < /schema/03-course-piazza-fields.sql
+fi
+
 if [ -f /schema/03-assignment-rubric-json.sql ]; then
   echo "Applying assignment rubric_json patch to ${DB_NAME}..."
   mysql --force -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USER" "$DB_NAME" < /schema/03-assignment-rubric-json.sql
