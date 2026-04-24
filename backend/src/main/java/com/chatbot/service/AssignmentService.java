@@ -55,19 +55,43 @@ public class AssignmentService {
 
     /**
      * Returns all cached assignments for a specific course by Canvas course ID.
+     * Automatically syncs from Canvas if data is older than 2 weeks or if no data exists.
      *
      * @param canvasCourseId The Canvas course ID
      * @return List of assignment response payloads
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<AssignmentResponse> getCourseAssignmentsByCanvasId(Long canvasCourseId) {
         Course course = courseRepository.findByCanvasCourseId(canvasCourseId)
             .orElseThrow(() -> new IllegalArgumentException("Course not found: " + canvasCourseId));
 
-        return assignmentRepository.findByCourseIdOrderByDueAtAsc(course.getId())
-            .stream()
+        List<Assignment> assignments = assignmentRepository.findByCourseIdOrderByDueAtAsc(course.getId());
+
+        // Auto-sync if no data exists or if data is older than 2 weeks
+        if (shouldAutoSync(assignments)) {
+            System.out.println("Auto-syncing assignments for course " + canvasCourseId + " (data is stale or missing)");
+            return syncAssignmentsFromCanvas(canvasCourseId);
+        }
+
+        return assignments.stream()
             .map(this::toResponse)
             .toList();
+    }
+
+    /**
+     * Checks if assignments should be auto-synced.
+     * Returns true if no assignments exist or if any assignment is older than 2 weeks.
+     */
+    private boolean shouldAutoSync(List<Assignment> assignments) {
+        if (assignments == null || assignments.isEmpty()) {
+            return true;
+        }
+
+        LocalDateTime twoWeeksAgo = LocalDateTime.now().minusWeeks(2);
+
+        // Check if any assignment has updatedAt older than 2 weeks
+        return assignments.stream()
+            .anyMatch(assignment -> assignment.getUpdatedAt() == null || assignment.getUpdatedAt().isBefore(twoWeeksAgo));
     }
 
     /**
