@@ -36,7 +36,7 @@ const doCalendarCleanup = () => {
     });
 };
 
-// runnin gour calendar cleanup on load and on any DOM changes with a debounce to prevent excessive calls
+// running our calendar cleanup on load and on any DOM changes with a debounce to prevent excessive calls
 if (typeof document !== 'undefined') {
     let debounceTimer;
     const observer = new MutationObserver(() => {

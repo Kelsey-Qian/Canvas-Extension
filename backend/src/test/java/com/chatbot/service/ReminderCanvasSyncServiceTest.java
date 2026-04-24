@@ -131,9 +131,9 @@ class ReminderCanvasSyncServiceTest {
         verify(assignmentRepository).save(assignmentCaptor.capture());
         assertEquals(9001L, assignmentCaptor.getValue().getCanvasAssignmentId());
         assertEquals("Sprint Demo", assignmentCaptor.getValue().getTitle());
-        // Canvas returns 17:00Z (UTC); parseCanvasDateTime converts to America/Chicago
-        // (CDT, UTC-5) for display, so the stored LocalDateTime is 12:00 local.
-        assertEquals(LocalDateTime.of(2026, 4, 16, 12, 0), assignmentCaptor.getValue().getDueAt());
+        // Canvas returns 17:00Z; parseCanvasDateTime stores the UTC wall-clock as
+        // a naive LocalDateTime so the extension can reinterpret it as UTC on read.
+        assertEquals(LocalDateTime.of(2026, 4, 16, 17, 0), assignmentCaptor.getValue().getDueAt());
 
         ArgumentCaptor<TodoItem> todoCaptor = ArgumentCaptor.forClass(TodoItem.class);
         verify(todoItemRepository).save(todoCaptor.capture());
