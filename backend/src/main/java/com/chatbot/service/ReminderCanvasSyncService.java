@@ -23,6 +23,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -200,8 +201,12 @@ public class ReminderCanvasSyncService {
         todoItemRepository.save(todoItem);
     }
 
+    private static final ZoneId CANVAS_DISPLAY_ZONE = ZoneId.of("America/Chicago");
+
     private LocalDateTime parseCanvasDateTime(String dueAt) {
-        return OffsetDateTime.parse(dueAt).toLocalDateTime();
+        return OffsetDateTime.parse(dueAt)
+                .atZoneSameInstant(CANVAS_DISPLAY_ZONE)
+                .toLocalDateTime();
     }
 
     private String extractNextPageUrl(String linkHeader) {
@@ -210,12 +215,13 @@ public class ReminderCanvasSyncService {
         }
 
         for (String part : linkHeader.split(",")) {
-            if (part.contains("rel=\"next\"")) {
-                int start = part.indexOf('<');
-                int end = part.indexOf('>');
-                if (start >= 0 && end > start) {
-                    return part.substring(start + 1, end);
-                }
+            if (!part.contains("rel=\"next\"")) {
+                continue;
+            }
+            int start = part.indexOf('<');
+            int end = part.lastIndexOf('>');
+            if (start >= 0 && end > start) {
+                return part.substring(start + 1, end).trim();
             }
         }
 
