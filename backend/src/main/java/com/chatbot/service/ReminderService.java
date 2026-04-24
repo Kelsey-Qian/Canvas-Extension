@@ -183,6 +183,9 @@ public class ReminderService {
      */
     private boolean scheduleDelivery(ReminderRule rule, TodoItem todoItem) {
         LocalDateTime scheduledFor = calculateScheduledFor(rule, todoItem);
+        if (scheduledFor == null) {
+            return false;
+        }
         Optional<ReminderDelivery> existingDelivery = reminderDeliveryRepository
                 .findByReminderRuleIdAndTodoItemId(rule.getId(), todoItem.getId());
         if (existingDelivery.isPresent()) {
@@ -222,7 +225,14 @@ public class ReminderService {
         if (rule.getOffsetMinutes() == IMMEDIATE_REMINDER_OFFSET_MINUTES) {
             return LocalDateTime.now();
         }
-        return todoItem.getDueAt().minusMinutes(rule.getOffsetMinutes());
+        LocalDateTime dueAt = todoItem.getDueAt();
+        if (dueAt == null) {
+            // Skip scheduling: a todo without a due date should not trigger
+            // an immediate reminder (and the repository query already excludes
+            // nulls, so this only guards against races / legacy rows).
+            return null;
+        }
+        return dueAt.minusMinutes(rule.getOffsetMinutes());
     }
 
     private ReminderRule ensurePopupRuleExists(AppUser user) {

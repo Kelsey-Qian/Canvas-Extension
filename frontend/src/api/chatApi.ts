@@ -34,7 +34,7 @@ async function buildHeaders(): Promise<HeadersInit> {
  */
 export async function getUserPreferences(): Promise<UserPreferences> {
   const headers = await buildHeaders();
-  const response = await fetch(`${API_BASE_URL}/api/extension/preferences`, {
+  const response = await fetch(`${API_BASE_URL}/api/preferences`, {
     method: 'GET',
     headers,
   });
@@ -53,8 +53,6 @@ export async function getUserPreferences(): Promise<UserPreferences> {
  * @returns Chat response with threadId and messages
  */
 export async function sendChatMessage(request: ChatRequest): Promise<ChatResponse> {
-  console.log('[DEBUG API] Sending request:', request);
-
   const headers = await buildHeaders();
   const response = await fetch(`${API_BASE_URL}/api/chat/messages`, {
     method: 'POST',
@@ -62,17 +60,11 @@ export async function sendChatMessage(request: ChatRequest): Promise<ChatRespons
     body: JSON.stringify(request),
   });
 
-  console.log('[DEBUG API] Response received:', response.status, response.statusText);
-
   if (!response.ok) {
     throw new Error(`Failed to send message: ${response.statusText}`);
   }
 
-  console.log('[DEBUG API] Parsing JSON...');
-  const data = await response.json();
-  console.log('[DEBUG API] JSON parsed:', data);
-
-  return data;
+  return response.json();
 }
 
 /**
