@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { getCourseContactInfo, sendChatMessage } from '../api/chatApi';
-import { CourseContactInfo, CourseContactPerson, Message, PageMetadata } from '../types/chat';
+import {
+  ChatUiEffect,
+  CourseContactInfo,
+  CourseContactPerson,
+  Message,
+  PageMetadata,
+} from '../types/chat';
 import '../styles/Chat.css';
 
 interface ParsedEmailDraft {
@@ -69,6 +75,7 @@ interface PageContextSnapshot {
 }
 
 type ExtensionRefreshTarget = 'todo' | 'reminder';
+const EXTENSION_REFRESH_TARGETS = new Set<ExtensionRefreshTarget>(['todo', 'reminder']);
 
 function parseEmailDraft(content: string): ParsedEmailDraft | null {
   const match = content.match(EMAIL_DRAFT_PATTERN);
@@ -172,6 +179,22 @@ function requestExtensionUiRefresh(
     },
     '*'
   );
+}
+
+function getExtensionRefreshTargets(uiEffects: ChatUiEffect[] | undefined): ExtensionRefreshTarget[] {
+  const refreshTargets = new Set<ExtensionRefreshTarget>();
+
+  for (const effect of uiEffects ?? []) {
+    if (effect?.action !== 'refresh') {
+      continue;
+    }
+
+    if (EXTENSION_REFRESH_TARGETS.has(effect.target as ExtensionRefreshTarget)) {
+      refreshTargets.add(effect.target as ExtensionRefreshTarget);
+    }
+  }
+
+  return [...refreshTargets];
 }
 
 function buildGmailComposeUrl(draft: EmailDraftComposer): string {
@@ -660,8 +683,11 @@ export default function Chat() {
         .find((message) => message.role === 'assistant');
       const latestAssistantContent = latestAssistantMessage?.content || response.answer || '';
       const parsedLatestRecipient = parseEmailRecipient(latestAssistantContent);
+      const refreshTargets = getExtensionRefreshTargets(response.uiEffects);
 
-      requestExtensionUiRefresh();
+      if (refreshTargets.length > 0) {
+        requestExtensionUiRefresh(refreshTargets);
+      }
 
       if (parsedLatestRecipient?.email) {
         setLastRecipientEmail(parsedLatestRecipient.email);

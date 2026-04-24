@@ -20,6 +20,12 @@ export interface ChatResponse {
   answer: string;
   citations: string[];
   messages: Message[];
+  uiEffects: ChatUiEffect[];
+}
+
+export interface ChatUiEffect {
+  target: string;
+  action: string;
 }
 
 export interface UserPreferences {

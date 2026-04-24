@@ -33,6 +33,29 @@ PIAZZA_DRAFT_PATTERN = re.compile(
     r"PIAZZA_DRAFT\s*Title:\s*(.+?)\s*Body:\s*([\s\S]*?)\s*END_PIAZZA_DRAFT",
     re.IGNORECASE,
 )
+UI_EFFECT_TOOL_PREFIXES = (
+    ("Created todo successfully:", ("todo", "reminder")),
+    ("Updated todo successfully:", ("todo", "reminder")),
+    ("Marked todo complete:", ("todo", "reminder")),
+    ("Marked todo incomplete:", ("todo", "reminder")),
+    ("Deleted todo ", ("todo", "reminder")),
+    ("Updated reminder rule successfully:", ("reminder",)),
+    ("Dismissed reminder successfully:", ("reminder",)),
+)
+TASK_MANAGEMENT_MARKERS = (
+    "todo",
+    "to do",
+    "task",
+    "tasks",
+    "reminder",
+    "reminders",
+)
+TASK_MANAGEMENT_KOREAN_MARKERS = (
+    "할일",
+    "할 일",
+    "리마인더",
+    "알림",
+)
 
 
 @dataclass
@@ -143,6 +166,8 @@ class ChatService:
 
         citations = self._build_citations(thread_id, context_type, page_url, canvas_course_id)
 
+        ui_effects: list[dict[str, str]] = []
+
         with phi_session(), request_context(
             canvas_token,
             context_type=context_type,
@@ -196,6 +221,7 @@ class ChatService:
                     )
 
                     messages = result["messages"]
+                    ui_effects = self._build_ui_effects(messages)
                     raw_answer = (
                         self._extract_text_content(messages[-1].content)
                         if messages
@@ -216,7 +242,32 @@ class ChatService:
             "threadId": thread_id,
             "answer": answer,
             "citations": citations,
+            "uiEffects": ui_effects,
         }
+
+    def _build_ui_effects(self, messages) -> list[dict[str, str]]:
+        targets: set[str] = set()
+
+        for message in messages or []:
+            if message.__class__.__name__ != "ToolMessage":
+                continue
+
+            content = self._extract_text_content(getattr(message, "content", ""))
+            normalized_content = content.strip()
+            if not normalized_content:
+                continue
+
+            for prefix, effect_targets in UI_EFFECT_TOOL_PREFIXES:
+                if normalized_content.startswith(prefix):
+                    targets.update(effect_targets)
+
+        return [
+            {
+                "target": target,
+                "action": "refresh",
+            }
+            for target in sorted(targets)
+        ]
 
     def _normalize_thread_id(self, thread_id: str | None) -> str | None:
         if thread_id is None:
@@ -237,12 +288,21 @@ class ChatService:
         page_url: str | None,
         page_context: str | None,
     ) -> DraftResolution:
+        if self._is_task_management_request(message):
+            return DraftResolution()
+
         if self._is_piazza_draft_request(message):
             return DraftResolution()
 
         course_clarification_turn = self._is_email_course_clarification_turn(
             recent_thread_messages
         )
+        if course_clarification_turn and not self._looks_like_email_course_selection_reply(
+            canvas_course_id,
+            message,
+        ):
+            course_clarification_turn = False
+
         effective_request = message
         email_recent_thread_messages = list(recent_thread_messages)
         if course_clarification_turn:
@@ -769,6 +829,54 @@ class ChatService:
             "\uc5b4\ub290 \uacfc\ubaa9\uc758" in previous_content
             and "\uc774\uba54\uc77c" in previous_content
         )
+
+    def _looks_like_email_course_selection_reply(
+        self,
+        canvas_course_id: int | None,
+        message: str,
+    ) -> bool:
+        if self._is_task_management_request(message):
+            return False
+
+        raw_message = (message or "").strip()
+        if not raw_message:
+            return False
+
+        normalized_message = self._normalize_match_text(raw_message)
+        if canvas_course_id is not None and normalized_message in {
+            "this course",
+            "current course",
+            "this class",
+            "current class",
+        }:
+            return True
+
+        if canvas_course_id is not None and any(
+            marker in raw_message.casefold()
+            for marker in (
+                "이 과목",
+                "현재 과목",
+                "이 수업",
+                "현재 수업",
+            )
+        ):
+            return True
+
+        courses = self._fetch_available_courses()
+        if self._match_course_from_message(raw_message, courses) is not None:
+            return True
+
+        refreshed_courses = self._fetch_available_courses(force_sync=True)
+        return self._match_course_from_message(raw_message, refreshed_courses) is not None
+
+    def _is_task_management_request(self, message: str) -> bool:
+        normalized_message = self._normalize_match_text(message)
+        raw_message = (message or "").casefold()
+
+        if any(marker in normalized_message for marker in TASK_MANAGEMENT_MARKERS):
+            return True
+
+        return any(marker in raw_message for marker in TASK_MANAGEMENT_KOREAN_MARKERS)
 
     def _find_recent_piazza_request(
         self,

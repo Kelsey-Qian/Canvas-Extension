@@ -144,6 +144,34 @@ class ChatServiceTest {
         assertNotNull(transcriptMessage.createdAt());
     }
 
+    @Test
+    void sendMessageReturnsStructuredUiEffectsFromLlmResponse() {
+        when(currentUserService.getDefaultUser()).thenReturn(buildUser());
+        Map<String, Object> responsePayload = new HashMap<>();
+        responsePayload.put("threadId", "17");
+        responsePayload.put("answer", "Todo updated.");
+        responsePayload.put("uiEffects", List.of(
+                Map.of("target", "todo", "action", "refresh"),
+                Map.of("target", "reminder", "action", "refresh")
+        ));
+
+        when(restTemplate.postForObject(
+                eq("http://llm.test/chat"),
+                any(HttpEntity.class),
+                eq(Map.class)
+        )).thenReturn(responsePayload);
+        when(chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(17L))
+                .thenReturn(List.of());
+
+        ChatReplyResponse response = chatService.sendMessage(buildRequest(null));
+
+        assertEquals(2, response.uiEffects().size());
+        assertEquals("todo", response.uiEffects().get(0).target());
+        assertEquals("refresh", response.uiEffects().get(0).action());
+        assertEquals("reminder", response.uiEffects().get(1).target());
+        assertEquals("refresh", response.uiEffects().get(1).action());
+    }
+
     private AppUser buildUser() {
         AppUser user = new AppUser();
         ReflectionTestUtils.setField(user, "id", 11L);

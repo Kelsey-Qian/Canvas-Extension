@@ -9,6 +9,7 @@ You will receive:
 Reply with exactly one word:
 - SEND if the user is asking to draft, compose, write, send, or reply with an email
 - LOOKUP if the user is asking for an email address or contact information
+- OTHER if the request is not about drafting/sending an email or looking up contact info
 
 Rules:
 - "Email Scott Swanson." means SEND.
@@ -16,9 +17,12 @@ Rules:
 - "Write to Scott Swanson." means SEND.
 - "What is Scott Swanson's email?" means LOOKUP.
 - "Do you have Scott Swanson's email?" means LOOKUP.
+- "Add a todo for 4 PM today." means OTHER.
+- "Set a reminder for this assignment." means OTHER.
+- "Show my tasks." means OTHER.
 - If the assistant just asked which contact to email, and the latest user
   request names a person or says "Email <name>", reply SEND.
-- Reply with SEND or LOOKUP only.
+- Reply with SEND, LOOKUP, or OTHER only.
 """
 
 

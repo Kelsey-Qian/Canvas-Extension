@@ -4,6 +4,7 @@ import com.chatbot.dto.ChatReplyResponse;
 import com.chatbot.dto.ChatRequest;
 import com.chatbot.dto.ChatSessionResponse;
 import com.chatbot.dto.ChatTranscriptMessage;
+import com.chatbot.dto.ChatUiEffect;
 import com.chatbot.dto.PiazzaFolderSelectionRequest;
 import com.chatbot.dto.PiazzaFolderSelectionResponse;
 import com.chatbot.entity.AppUser;
@@ -128,6 +129,7 @@ public class ChatService {
                     null,
                     "LLM service is currently unavailable. Please try again later.",
                     List.of("Error: " + buildSafeErrorMessage(e)),
+                    List.of(),
                     List.of()
             );
         }
@@ -135,19 +137,27 @@ public class ChatService {
         if (response != null) {
             String answer = readAnswer(response);
             List<String> citations = readCitations(response);
+            List<ChatUiEffect> uiEffects = readUiEffects(response);
             Long sessionId = readSessionId(response, request.threadId());
 
             if (sessionId == null) {
                 log.error("LLM response did not contain a usable threadId: {}", response);
-                return new ChatReplyResponse(null, answer, citations, List.of());
+                return new ChatReplyResponse(null, answer, citations, List.of(), uiEffects);
             }
 
-            return new ChatReplyResponse(sessionId, answer, citations, loadTranscript(sessionId));
+            return new ChatReplyResponse(
+                    sessionId,
+                    answer,
+                    citations,
+                    loadTranscript(sessionId),
+                    uiEffects
+            );
         }
 
         return new ChatReplyResponse(
                 null,
                 "No response from LLM service.",
+                List.of(),
                 List.of(),
                 List.of()
         );
@@ -250,6 +260,35 @@ public class ChatService {
         }
 
         return List.of();
+    }
+
+    private List<ChatUiEffect> readUiEffects(Map<String, Object> response) {
+        Object rawUiEffects = response.get("uiEffects");
+        if (!(rawUiEffects instanceof List<?> effectList)) {
+            return List.of();
+        }
+
+        return effectList.stream()
+                .filter(Map.class::isInstance)
+                .map(Map.class::cast)
+                .map(this::toUiEffect)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    private ChatUiEffect toUiEffect(Map<?, ?> rawEffect) {
+        Object rawTarget = rawEffect.get("target");
+        Object rawAction = rawEffect.get("action");
+
+        if (!(rawTarget instanceof String target) || target.isBlank()) {
+            return null;
+        }
+
+        if (!(rawAction instanceof String action) || action.isBlank()) {
+            return null;
+        }
+
+        return new ChatUiEffect(target, action);
     }
 
     private List<ChatTranscriptMessage> loadTranscript(Long sessionId) {
