@@ -207,10 +207,14 @@ function renderWeeklyView() {
   // Titled Day Sections
   const groups = groupAssignments(thisWeekTasks);
   const DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const todayName = new Date().toLocaleDateString('en-US', { weekday: 'long' });
 
   // Render each day as a titled section
   DAY_ORDER.forEach(day => {
     if (groups[day] && groups[day].length > 0) {
+
+      if (window.currentWeekOffset === 0 && day === todayName) return;
+
       const daySection = createDaySection(day, groups[day]);
       contentArea.appendChild(daySection);
     }
