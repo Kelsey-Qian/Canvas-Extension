@@ -16,7 +16,7 @@ export interface ChatRequest {
 }
 
 export interface ChatResponse {
-  threadId: number;
+  threadId: number | null;
   answer: string;
   citations: string[];
   messages: Message[];

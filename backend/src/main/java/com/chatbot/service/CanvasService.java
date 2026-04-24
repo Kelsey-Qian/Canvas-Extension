@@ -19,6 +19,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +30,8 @@ import java.util.stream.Collectors;
 public class CanvasService {
 
     private static final Logger log = LoggerFactory.getLogger(CanvasService.class);
+    private static final String CANVAS_TOKEN_HEADER = "X-Canvas-Token";
+    private static final String MISSING_TOKEN_SENTINEL = "ASKTAFORTOKEN";
 
     private final RestTemplate restTemplate;
 
@@ -44,7 +48,8 @@ public class CanvasService {
     }
 
     public List<CanvasCourse> getActiveCourses() {
-        if ("ASKTAFORTOKEN".equals(token)) {
+        String effectiveToken = resolveCanvasToken();
+        if (shouldUseMockCanvasData(effectiveToken)) {
             log.debug("Using mock Canvas data because the real token is missing.");
             return List.of(
                     new CanvasCourse(1001L, "Software Engineering", "COMP SCI 506"),
@@ -59,9 +64,7 @@ public class CanvasService {
         String url = baseUrl + "/courses?enrollment_state=active";
 
         // Setting up authentification header
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<String> entity = new HttpEntity<>(headers);
+        HttpEntity<String> entity = buildAuthenticatedEntity(effectiveToken);
 
         try {
             // Sending the GET request to the canvas API
@@ -96,7 +99,8 @@ public class CanvasService {
      */
     public CanvasSyllabus getCourseSyllabus(Long courseId) {
         // Mock data for development
-        if ("ASKTAFORTOKEN".equals(token)) {
+        String effectiveToken = resolveCanvasToken();
+        if (shouldUseMockCanvasData(effectiveToken)) {
             log.debug("Using mock syllabus data because the real token is missing.");
             return new CanvasSyllabus(
                 courseId,
@@ -108,9 +112,7 @@ public class CanvasService {
 
         String url = baseUrl + "/courses/" + courseId + "?include[]=syllabus_body";
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<String> entity = new HttpEntity<>(headers);
+        HttpEntity<String> entity = buildAuthenticatedEntity(effectiveToken);
 
         try {
             ResponseEntity<CanvasSyllabus> response = restTemplate.exchange(
@@ -134,7 +136,8 @@ public class CanvasService {
      */
     public List<CanvasModule> getCourseModules(Long courseId) {
         // Mock data for development
-        if ("ASKTAFORTOKEN".equals(token)) {
+        String effectiveToken = resolveCanvasToken();
+        if (shouldUseMockCanvasData(effectiveToken)) {
             log.debug("Using mock module data because the real token is missing.");
             return List.of(
                 new CanvasModule(
@@ -154,9 +157,7 @@ public class CanvasService {
 
         String url = baseUrl + "/courses/" + courseId + "/modules?include[]=items";
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<String> entity = new HttpEntity<>(headers);
+        HttpEntity<String> entity = buildAuthenticatedEntity(effectiveToken);
 
         try {
             ResponseEntity<List<CanvasModule>> response = restTemplate.exchange(
@@ -181,16 +182,15 @@ public class CanvasService {
      */
     public List<CanvasModuleItem> getModuleItems(Long courseId, Long moduleId) {
         // Mock data for development
-        if ("ASKTAFORTOKEN".equals(token)) {
+        String effectiveToken = resolveCanvasToken();
+        if (shouldUseMockCanvasData(effectiveToken)) {
             log.debug("Using mock module item data because the real token is missing.");
             return List.of();
         }
 
         String url = baseUrl + "/courses/" + courseId + "/modules/" + moduleId + "/items";
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<String> entity = new HttpEntity<>(headers);
+        HttpEntity<String> entity = buildAuthenticatedEntity(effectiveToken);
 
         try {
             ResponseEntity<List<CanvasModuleItem>> response = restTemplate.exchange(
@@ -215,7 +215,8 @@ public class CanvasService {
      */
     public CanvasPage getCoursePage(Long courseId, String pageUrl) {
         // Mock data for development
-        if ("ASKTAFORTOKEN".equals(token)) {
+        String effectiveToken = resolveCanvasToken();
+        if (shouldUseMockCanvasData(effectiveToken)) {
             log.debug("Using mock page data because the real token is missing.");
             return new CanvasPage(
                 1L,
@@ -231,9 +232,7 @@ public class CanvasService {
 
         String url = baseUrl + "/courses/" + courseId + "/pages/" + pageUrl;
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<String> entity = new HttpEntity<>(headers);
+        HttpEntity<String> entity = buildAuthenticatedEntity(effectiveToken);
 
         try {
             ResponseEntity<CanvasPage> response = restTemplate.exchange(
@@ -259,7 +258,8 @@ public class CanvasService {
      * @return List of course page summaries
      */
     public List<CanvasPageSummary> getCoursePages(Long courseId) {
-        if ("ASKTAFORTOKEN".equals(token)) {
+        String effectiveToken = resolveCanvasToken();
+        if (shouldUseMockCanvasData(effectiveToken)) {
             log.debug("Using mock page index data because the real token is missing.");
             return List.of(
                     new CanvasPageSummary(1L, "course-syllabus", "Course Syllabus", true, null),
@@ -269,9 +269,7 @@ public class CanvasService {
 
         String url = baseUrl + "/courses/" + courseId + "/pages?published=true&per_page=100";
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<String> entity = new HttpEntity<>(headers);
+        HttpEntity<String> entity = buildAuthenticatedEntity(effectiveToken);
 
         try {
             ResponseEntity<List<CanvasPageSummary>> response = restTemplate.exchange(
@@ -294,7 +292,8 @@ public class CanvasService {
      * @return CanvasPage for the home/front page, or null if unavailable
      */
     public CanvasPage getCourseFrontPage(Long courseId) {
-        if ("ASKTAFORTOKEN".equals(token)) {
+        String effectiveToken = resolveCanvasToken();
+        if (shouldUseMockCanvasData(effectiveToken)) {
             log.debug("Using mock front page data because the real token is missing.");
             return new CanvasPage(
                     1L,
@@ -310,9 +309,7 @@ public class CanvasService {
 
         String url = baseUrl + "/courses/" + courseId + "/front_page";
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<String> entity = new HttpEntity<>(headers);
+        HttpEntity<String> entity = buildAuthenticatedEntity(effectiveToken);
 
         try {
             ResponseEntity<CanvasPage> response = restTemplate.exchange(
@@ -335,16 +332,15 @@ public class CanvasService {
      * @return List of teacher users
      */
     public List<CanvasTeacher> getCourseTeachers(Long courseId) {
-        if ("ASKTAFORTOKEN".equals(token)) {
+        String effectiveToken = resolveCanvasToken();
+        if (shouldUseMockCanvasData(effectiveToken)) {
             log.debug("Using mock teacher data because the real token is missing.");
             return List.of(new CanvasTeacher(1L, "Jane Doe", "Jane", "Doe, Jane"));
         }
 
         String url = baseUrl + "/courses/" + courseId + "/users?enrollment_type[]=teacher";
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<String> entity = new HttpEntity<>(headers);
+        HttpEntity<String> entity = buildAuthenticatedEntity(effectiveToken);
 
         try {
             ResponseEntity<List<CanvasTeacher>> response = restTemplate.exchange(
@@ -368,7 +364,8 @@ public class CanvasService {
      */
     public List<CanvasAssignment> getAssignments(Long courseId) {
         // Mock data for development
-        if ("ASKTAFORTOKEN".equals(token)) {
+        String effectiveToken = resolveCanvasToken();
+        if (shouldUseMockCanvasData(effectiveToken)) {
             log.debug("Using mock assignment data because the real token is missing.");
             return List.of(
                 new CanvasAssignment(
@@ -400,9 +397,7 @@ public class CanvasService {
 
         String url = baseUrl + "/courses/" + courseId + "/assignments?include[]=rubric&include[]=rubric_settings";
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        HttpEntity<String> entity = new HttpEntity<>(headers);
+        HttpEntity<String> entity = buildAuthenticatedEntity(effectiveToken);
 
         try {
             ResponseEntity<List<CanvasAssignment>> response = restTemplate.exchange(
@@ -417,5 +412,32 @@ public class CanvasService {
             log.warn("Failed to fetch assignments from Canvas", e);
             return List.of();
         }
+    }
+
+    private HttpEntity<String> buildAuthenticatedEntity(String effectiveToken) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(effectiveToken);
+        return new HttpEntity<>(headers);
+    }
+
+    private boolean shouldUseMockCanvasData(String effectiveToken) {
+        return effectiveToken == null || effectiveToken.isBlank() || MISSING_TOKEN_SENTINEL.equals(effectiveToken);
+    }
+
+    private String resolveCanvasToken() {
+        String requestToken = resolveCanvasTokenFromRequest();
+        if (requestToken != null && !requestToken.isBlank()) {
+            return requestToken.trim();
+        }
+        return token;
+    }
+
+    private String resolveCanvasTokenFromRequest() {
+        ServletRequestAttributes attributes =
+                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes == null) {
+            return null;
+        }
+        return attributes.getRequest().getHeader(CANVAS_TOKEN_HEADER);
     }
 }

@@ -91,6 +91,8 @@ class ChatService:
         Returns:
             dict: {threadId, answer, citations}
         """
+        thread_id = self._normalize_thread_id(thread_id)
+
         if thread_id:
             session = db.query(ChatSession).filter(ChatSession.id == int(thread_id)).first()
             if not session:
@@ -173,6 +175,16 @@ class ChatService:
             "answer": answer,
             "citations": citations,
         }
+
+    def _normalize_thread_id(self, thread_id: str | None) -> str | None:
+        if thread_id is None:
+            return None
+
+        normalized = thread_id.strip()
+        if not normalized or normalized.lower() in {"null", "undefined"}:
+            return None
+
+        return normalized
 
     def _resolve_email_draft_request(
         self,
