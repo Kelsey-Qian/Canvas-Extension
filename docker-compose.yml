@@ -69,7 +69,6 @@ services:
       CANVAS_API_BASE_URL: ${CANVAS_API_BASE_URL:-https://canvas.wisc.edu/api/v1}
       CANVAS_API_TOKEN: ${CANVAS_API_TOKEN:-ASKTAFORTOKEN}
       APP_REMINDERS_POLL_MS: ${APP_REMINDERS_POLL_MS:-60000}
-      ENCRYPTION_SECRET_KEY: ${ENCRYPTION_SECRET_KEY:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
     depends_on:
       db-bootstrap:
         condition: service_completed_successfully
