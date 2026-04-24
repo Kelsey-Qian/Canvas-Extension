@@ -1,5 +1,8 @@
 package com.chatbot.service;
 
+import com.chatbot.dto.ChatAssistantCourse;
+import com.chatbot.dto.ChatAssistantPayload;
+import com.chatbot.dto.ChatAssistantRecipient;
 import com.chatbot.dto.ChatReplyResponse;
 import com.chatbot.dto.ChatRequest;
 import com.chatbot.dto.ChatSessionResponse;
@@ -25,6 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -43,6 +47,7 @@ public class ChatService {
     private final CurrentUserService currentUserService;
     private final RestTemplate restTemplate;
     private final String llmServiceUrl;
+    private final ChatAssistantPayloadParser assistantPayloadParser = new ChatAssistantPayloadParser();
 
     public ChatService(
             ChatSessionRepository chatSessionRepository,
@@ -129,6 +134,7 @@ public class ChatService {
                     null,
                     "LLM service is currently unavailable. Please try again later.",
                     List.of("Error: " + buildSafeErrorMessage(e)),
+                    null,
                     List.of(),
                     List.of()
             );
@@ -138,18 +144,40 @@ public class ChatService {
             String answer = readAnswer(response);
             List<String> citations = readCitations(response);
             List<ChatUiEffect> uiEffects = readUiEffects(response);
+            ChatAssistantPayload assistantPayload = readAssistantPayload(response);
             Long sessionId = readSessionId(response, request.threadId());
+
+            if (assistantPayload == null) {
+                ChatAssistantPayloadParser.ParsedAssistantMessage parsedAnswer =
+                        assistantPayloadParser.parseMessage(answer);
+                answer = parsedAnswer.content();
+                assistantPayload = parsedAnswer.assistantPayload();
+            }
 
             if (sessionId == null) {
                 log.error("LLM response did not contain a usable threadId: {}", response);
-                return new ChatReplyResponse(null, answer, citations, List.of(), uiEffects);
+                return new ChatReplyResponse(
+                        null,
+                        answer,
+                        citations,
+                        assistantPayload,
+                        List.of(),
+                        uiEffects
+                );
             }
+
+            List<ChatTranscriptMessage> transcript = hydrateLatestAssistantTranscript(
+                    loadTranscript(sessionId),
+                    answer,
+                    assistantPayload
+            );
 
             return new ChatReplyResponse(
                     sessionId,
                     answer,
                     citations,
-                    loadTranscript(sessionId),
+                    assistantPayload,
+                    transcript,
                     uiEffects
             );
         }
@@ -158,6 +186,7 @@ public class ChatService {
                 null,
                 "No response from LLM service.",
                 List.of(),
+                null,
                 List.of(),
                 List.of()
         );
@@ -276,6 +305,69 @@ public class ChatService {
                 .toList();
     }
 
+    private ChatAssistantPayload readAssistantPayload(Map<String, Object> response) {
+        Object rawAssistantPayload = response.get("assistantPayload");
+        if (!(rawAssistantPayload instanceof Map<?, ?> assistantPayloadMap)) {
+            return null;
+        }
+
+        return toAssistantPayload(assistantPayloadMap);
+    }
+
+    private ChatAssistantPayload toAssistantPayload(Map<?, ?> rawPayload) {
+        String type = readNullableString(rawPayload.get("type"));
+        String body = readNullableString(rawPayload.get("body"));
+        if (type == null || body == null) {
+            return null;
+        }
+
+        ChatAssistantRecipient recipient = null;
+        if (rawPayload.get("recipient") instanceof Map<?, ?> rawRecipient) {
+            String email = readNullableString(rawRecipient.get("email"));
+            if (email != null) {
+                recipient = new ChatAssistantRecipient(
+                        readNullableString(rawRecipient.get("name")),
+                        email,
+                        readNullableString(rawRecipient.get("role"))
+                );
+            }
+        }
+
+        ChatAssistantCourse course = null;
+        if (rawPayload.get("course") instanceof Map<?, ?> rawCourse) {
+            Long canvasCourseId = readNullableLong(rawCourse.get("canvasCourseId"));
+            String courseName = readNullableString(rawCourse.get("courseName"));
+            String piazzaCanvasUrl = readNullableString(rawCourse.get("piazzaCanvasUrl"));
+            if (canvasCourseId != null || courseName != null || piazzaCanvasUrl != null) {
+                course = new ChatAssistantCourse(canvasCourseId, courseName, piazzaCanvasUrl);
+            }
+        }
+
+        if ("email_draft".equals(type) && readNullableString(rawPayload.get("subject")) != null) {
+            return new ChatAssistantPayload(
+                    type,
+                    readNullableString(rawPayload.get("subject")),
+                    null,
+                    body,
+                    recipient,
+                    null
+            );
+        }
+
+        if ("piazza_draft".equals(type) && readNullableString(rawPayload.get("title")) != null) {
+            return new ChatAssistantPayload(
+                    type,
+                    null,
+                    readNullableString(rawPayload.get("title")),
+                    body,
+                    null,
+                    course
+            );
+        }
+
+        return null;
+    }
+
     private ChatUiEffect toUiEffect(Map<?, ?> rawEffect) {
         Object rawTarget = rawEffect.get("target");
         Object rawAction = rawEffect.get("action");
@@ -303,12 +395,78 @@ public class ChatService {
         }
     }
 
+    private List<ChatTranscriptMessage> hydrateLatestAssistantTranscript(
+            List<ChatTranscriptMessage> transcript,
+            String answer,
+            ChatAssistantPayload assistantPayload
+    ) {
+        if (transcript.isEmpty()) {
+            return transcript;
+        }
+
+        for (int index = transcript.size() - 1; index >= 0; index--) {
+            ChatTranscriptMessage message = transcript.get(index);
+            if (!"assistant".equalsIgnoreCase(message.role())) {
+                continue;
+            }
+
+            String resolvedContent =
+                    answer == null || answer.isBlank() ? message.content() : answer;
+            ChatAssistantPayload resolvedPayload =
+                    assistantPayload != null ? assistantPayload : message.assistantPayload();
+
+            if (
+                    Objects.equals(resolvedContent, message.content())
+                            && Objects.equals(resolvedPayload, message.assistantPayload())
+            ) {
+                return transcript;
+            }
+
+            List<ChatTranscriptMessage> hydratedTranscript = new ArrayList<>(transcript);
+            hydratedTranscript.set(
+                    index,
+                    new ChatTranscriptMessage(
+                            message.id(),
+                            message.role(),
+                            resolvedContent,
+                            message.createdAt(),
+                            resolvedPayload
+                    )
+            );
+            return hydratedTranscript;
+        }
+
+        return transcript;
+    }
+
     private String buildSafeErrorMessage(Exception exception) {
         String message = exception.getMessage();
         if (message == null || message.isBlank()) {
             return exception.getClass().getSimpleName();
         }
         return message;
+    }
+
+    private String readNullableString(Object rawValue) {
+        if (rawValue == null) {
+            return null;
+        }
+
+        String value = String.valueOf(rawValue).trim();
+        return value.isBlank() ? null : value;
+    }
+
+    private Long readNullableLong(Object rawValue) {
+        String value = readNullableString(rawValue);
+        if (value == null) {
+            return null;
+        }
+
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException exception) {
+            return null;
+        }
     }
 
     private Long resolveLocalCourseId(Long canvasCourseId) {
@@ -342,11 +500,22 @@ public class ChatService {
      * Maps a stored chat message into a lightweight transcript entry.
      */
     private ChatTranscriptMessage toTranscript(ChatMessage message) {
+        String content = message.getContent();
+        ChatAssistantPayload assistantPayload = null;
+
+        if ("assistant".equalsIgnoreCase(message.getRoleType())) {
+            ChatAssistantPayloadParser.ParsedAssistantMessage parsedMessage =
+                    assistantPayloadParser.parseMessage(content);
+            content = parsedMessage.content();
+            assistantPayload = parsedMessage.assistantPayload();
+        }
+
         return new ChatTranscriptMessage(
                 message.getId(),
                 message.getRoleType(),
-                message.getContent(),
-                message.getCreatedAt() == null ? null : message.getCreatedAt().toString()
+                content,
+                message.getCreatedAt() == null ? null : message.getCreatedAt().toString(),
+                assistantPayload
         );
     }
 }

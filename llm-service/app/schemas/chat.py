@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -37,4 +37,5 @@ class ChatResponse(BaseModel):
     threadId: str
     answer: str
     citations: List[str] = Field(default_factory=list)
+    assistantPayload: Optional[dict[str, Any]] = None
     uiEffects: List[dict[str, str]] = Field(default_factory=list)

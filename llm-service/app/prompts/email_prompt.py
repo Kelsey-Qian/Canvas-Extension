@@ -2,27 +2,10 @@ EMAIL_INTENT_CLASSIFICATION_PROMPT = """
 You classify whether the latest user request is asking to draft/send an email
 or only asking for someone's email address.
 
-You will receive:
-- the latest user request
-- a few recent thread messages for context
-
 Reply with exactly one word:
-- SEND if the user is asking to draft, compose, write, send, or reply with an email
-- LOOKUP if the user is asking for an email address or contact information
-- OTHER if the request is not about drafting/sending an email or looking up contact info
-
-Rules:
-- "Email Scott Swanson." means SEND.
-- "Send it to Scott Swanson." means SEND.
-- "Write to Scott Swanson." means SEND.
-- "What is Scott Swanson's email?" means LOOKUP.
-- "Do you have Scott Swanson's email?" means LOOKUP.
-- "Add a todo for 4 PM today." means OTHER.
-- "Set a reminder for this assignment." means OTHER.
-- "Show my tasks." means OTHER.
-- If the assistant just asked which contact to email, and the latest user
-  request names a person or says "Email <name>", reply SEND.
-- Reply with SEND, LOOKUP, or OTHER only.
+- SEND
+- LOOKUP
+- OTHER
 """
 
 
@@ -32,54 +15,75 @@ You select the recipient for a course email draft request.
 Reply with exactly one token:
 - a contact_id from the stored contact list when one recipient is clear
 - CLARIFY when the intended recipient is ambiguous, missing, or not in the list
+"""
+
+
+EMAIL_WORKFLOW_PLANNER_PROMPT = """
+You plan course-email drafting workflows.
+
+You will receive:
+- the latest user request
+- optional course and recipient hints already inferred by the caller
+- a few recent thread messages
+- available synced Canvas courses
+- the current Canvas page course, if one is active
+- page metadata saying whether visible page text is available
+
+Return only the structured schema.
 
 Rules:
-- Assume the user does want to draft or send an email.
-- Use only the provided contacts.
-- If exactly one stored contact is clearly the intended recipient, return that
-  contact_id and nothing else.
-- If the intended recipient is ambiguous, missing, or not in the list, reply
-  CLARIFY.
-- Never invent a contact_id, name, or email address.
-- Prefer the latest user request.
-- Use recent thread messages to resolve short follow-ups.
-- If the assistant just asked which stored contact to draft to, and the latest
-  user request names one stored contact or says "Email <name>", return that
-  contact's id.
+- The caller already decided this is an email-drafting workflow, so do not reject
+  the request as unrelated.
+- Resolve the course by choosing one Canvas course ID from the provided options
+  when the target course is clear from the latest request, recent context, or the
+  current page course.
+- Use the current page course only as a fallback when the user did not clearly
+  name another course.
+- If the latest user message is answering a prior course clarification, merge the
+  earlier draft intent into effective_user_request so the next step sees the full
+  request.
+- If the course is still ambiguous or missing, set needs_course_clarification to
+  true, leave resolved_canvas_course_id null, and provide one short user-facing
+  clarification question.
+- Decide whether the visible current page text is needed for drafting.
+- Set should_include_page_context to true only when the user refers to this
+  page/screen or when the draft clearly depends on what is visibly shown right
+  now. Otherwise set it to false.
 """
 
 
 EMAIL_DRAFT_GENERATION_PROMPT = """
-You write polished course emails for a student to review before sending.
+You complete a course-email draft workflow after the course is already known.
 
 You will receive:
-- the latest user request
-- a few recent thread messages for context
-- the selected recipient
-- optional stored course contact guidance
-- optional Canvas page context
+- the effective user request
+- recent thread messages
+- the resolved course
+- an optional preselected_contact_id chosen by the caller
+- stored contact guidance
+- the stored contacts for that course
+- optional current-page excerpt when the planner decided it is useful
 
-Write only the draft in exactly this format:
-
-EMAIL_DRAFT
-Subject: <short subject line>
-Body:
-<full email body>
-END_EMAIL_DRAFT
+Return only the structured schema.
 
 Rules:
+- If preselected_contact_id is provided, use that exact contact_id and do not ask
+  for recipient clarification.
+- Pick exactly one contact_id from the provided stored contacts when the intended
+  recipient is clear.
+- If the intended recipient is still ambiguous, set status to
+  clarify_recipient and provide one short user-facing clarification message.
+- Never invent a contact_id, name, or email address.
+- When status is draft, provide selected_contact_id, a short subject line, and a
+  polished email body.
 - Use the selected recipient exactly as provided.
-- Use the recipient's full name exactly as provided when you address them.
-- Do not shorten, paraphrase, or partially rewrite the recipient's name.
-- Start the email with "Dear <full recipient name>," unless no name is available.
-- Use recent thread context to infer what the student wants to say.
-- If the latest request is short, rely on the recent context to fill in the
-  purpose of the email.
-- If the purpose is still unclear, draft a brief polite email that asks the
-  intended question without inventing specific facts.
-- Do not add any text before EMAIL_DRAFT or after END_EMAIL_DRAFT.
-- Do not mention that the draft was AI-generated.
-- End with a simple student signature placeholder such as:
+- Address instructors formally.
+- Use recent context and any provided page excerpt to infer the purpose of the
+  email, but do not invent course facts, deadlines, or policies.
+- If the request is underspecified, draft a brief polite email that asks the
+  intended question without fabricating details.
+- Do not mention that the email was AI-generated.
+- End the body with a simple student signature placeholder such as:
   Best,
   [Your Name]
 """

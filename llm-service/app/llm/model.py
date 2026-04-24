@@ -25,6 +25,7 @@ from app.tools.reminder_tools import (
     get_reminder_rule,
     update_reminder_rule,
 )
+from app.tools.draft_tools import draft_course_email, draft_piazza_post
 
 _checkpointer = InMemorySaver()
 
@@ -55,6 +56,8 @@ def get_chat_agent():
             get_reminder_rule,
             update_reminder_rule,
             dismiss_reminder,
+            draft_course_email,
+            draft_piazza_post,
         ],
         system_prompt=SYSTEM_PROMPT,
         checkpointer=_checkpointer,

@@ -1,5 +1,7 @@
 package com.chatbot.controller;
 
+import com.chatbot.dto.ChatAssistantPayload;
+import com.chatbot.dto.ChatAssistantRecipient;
 import com.chatbot.dto.ChatReplyResponse;
 import com.chatbot.dto.ChatRequest;
 import com.chatbot.dto.ChatSessionResponse;
@@ -52,13 +54,15 @@ class ChatControllerTest {
                                         301L,
                                         "user",
                                         "What is due this week?",
-                                        "2026-04-24T10:00"
+                                        "2026-04-24T10:00",
+                                        null
                                 ),
                                 new ChatTranscriptMessage(
                                         302L,
                                         "assistant",
                                         "Two assignments are due this week.",
-                                        "2026-04-24T10:01"
+                                        "2026-04-24T10:01",
+                                        null
                                 )
                         )
                 )
@@ -86,12 +90,25 @@ class ChatControllerTest {
                         17L,
                         "Todo updated.",
                         List.of("Canvas context: course", "Thread ID: 17"),
+                        new ChatAssistantPayload(
+                                "email_draft",
+                                "Project question",
+                                null,
+                                "Dear Professor Swanson,\n\nCould you clarify the milestone?",
+                                new ChatAssistantRecipient(
+                                        "Scott Swanson",
+                                        "swanson@wisc.edu",
+                                        "instructor"
+                                ),
+                                null
+                        ),
                         List.of(
                                 new ChatTranscriptMessage(
                                         401L,
                                         "assistant",
                                         "Todo updated.",
-                                        "2026-04-24T10:02"
+                                        "2026-04-24T10:02",
+                                        null
                                 )
                         ),
                         List.of(
@@ -118,6 +135,8 @@ class ChatControllerTest {
                 .andExpect(jsonPath("$.threadId").value(17))
                 .andExpect(jsonPath("$.answer").value("Todo updated."))
                 .andExpect(jsonPath("$.citations[0]").value("Canvas context: course"))
+                .andExpect(jsonPath("$.assistantPayload.type").value("email_draft"))
+                .andExpect(jsonPath("$.assistantPayload.recipient.email").value("swanson@wisc.edu"))
                 .andExpect(jsonPath("$.messages[0].id").value(401))
                 .andExpect(jsonPath("$.uiEffects[0].target").value("todo"))
                 .andExpect(jsonPath("$.uiEffects[1].target").value("reminder"));

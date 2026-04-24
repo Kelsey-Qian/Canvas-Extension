@@ -13,6 +13,7 @@ _canvas_page_context: ContextVar[str | None] = ContextVar(
     default=None,
 )
 _canvas_course_id: ContextVar[int | None] = ContextVar("canvas_course_id", default=None)
+_thread_id: ContextVar[str | None] = ContextVar("thread_id", default=None)
 
 
 @contextmanager
@@ -23,6 +24,7 @@ def request_context(
     page_url: str | None = None,
     page_context: str | None = None,
     canvas_course_id: int | None = None,
+    thread_id: str | None = None,
 ):
     token = _canvas_token.set(canvas_token.strip() if canvas_token else None)
     context_type_token = _canvas_context_type.set(
@@ -33,9 +35,11 @@ def request_context(
         page_context.strip() if page_context else None
     )
     canvas_course_id_token = _canvas_course_id.set(canvas_course_id)
+    thread_id_token = _thread_id.set(thread_id.strip() if thread_id else None)
     try:
         yield
     finally:
+        _thread_id.reset(thread_id_token)
         _canvas_course_id.reset(canvas_course_id_token)
         _canvas_page_context.reset(page_context_token)
         _canvas_page_url.reset(page_url_token)
@@ -61,3 +65,7 @@ def get_canvas_page_context() -> str | None:
 
 def get_canvas_course_id() -> int | None:
     return _canvas_course_id.get()
+
+
+def get_thread_id() -> str | None:
+    return _thread_id.get()

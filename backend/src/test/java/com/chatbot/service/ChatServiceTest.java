@@ -1,5 +1,6 @@
 package com.chatbot.service;
 
+import com.chatbot.dto.ChatAssistantPayload;
 import com.chatbot.dto.ChatReplyResponse;
 import com.chatbot.dto.ChatRequest;
 import com.chatbot.dto.ChatSessionResponse;
@@ -83,6 +84,7 @@ class ChatServiceTest {
         assertEquals(17L, response.threadId());
         assertEquals("Hello from the assistant", response.answer());
         assertEquals(List.of("Canvas context: course"), response.citations());
+        assertNull(response.assistantPayload());
         assertTrue(response.messages().isEmpty());
     }
 
@@ -105,6 +107,7 @@ class ChatServiceTest {
                 response.answer()
         );
         assertEquals(List.of("Error: connection refused"), response.citations());
+        assertNull(response.assistantPayload());
         assertTrue(response.messages().isEmpty());
         verify(chatMessageRepository, never()).findBySessionIdOrderByCreatedAtAsc(any());
     }
@@ -138,6 +141,7 @@ class ChatServiceTest {
         assertEquals("assistant", transcriptMessage.role());
         assertEquals("Persisted reply", transcriptMessage.content());
         assertNotNull(transcriptMessage.createdAt());
+        assertNull(transcriptMessage.assistantPayload());
     }
 
     @Test
@@ -171,6 +175,47 @@ class ChatServiceTest {
     }
 
     @Test
+    void sendMessageReturnsStructuredAssistantPayloadFromLlmResponse() {
+        chatService = createChatService();
+        stubMissingCourseLookup();
+        when(currentUserService.getDefaultUser()).thenReturn(buildUser());
+        Map<String, Object> responsePayload = new HashMap<>();
+        responsePayload.put("threadId", "17");
+        responsePayload.put(
+                "answer",
+                "I've prepared an email draft for Scott Swanson. Review it below before opening your mail composer."
+        );
+        responsePayload.put(
+                "assistantPayload",
+                Map.of(
+                        "type", "email_draft",
+                        "subject", "Project question",
+                        "body", "Dear Professor Swanson,\n\nCould you clarify the milestone?",
+                        "recipient", Map.of(
+                                "name", "Scott Swanson",
+                                "email", "swanson@wisc.edu",
+                                "role", "instructor"
+                        )
+                )
+        );
+
+        when(restTemplate.postForObject(
+                eq("http://llm.test/chat"),
+                any(HttpEntity.class),
+                eq(Map.class)
+        )).thenReturn(responsePayload);
+        when(chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(17L))
+                .thenReturn(List.of());
+
+        ChatReplyResponse response = chatService.sendMessage(buildRequest(null));
+
+        assertNotNull(response.assistantPayload());
+        assertEquals("email_draft", response.assistantPayload().type());
+        assertEquals("Project question", response.assistantPayload().subject());
+        assertEquals("swanson@wisc.edu", response.assistantPayload().recipient().email());
+    }
+
+    @Test
     void getSessionsReturnsStoredTranscriptForCurrentUser() {
         chatService = createChatService();
         AppUser user = buildUser();
@@ -201,6 +246,7 @@ class ChatServiceTest {
         assertEquals("course", responses.get(0).contextType());
         assertEquals(2, responses.get(0).messages().size());
         assertEquals("assistant", responses.get(0).messages().get(1).role());
+        assertNull(responses.get(0).messages().get(1).assistantPayload());
     }
 
     @Test
@@ -254,7 +300,90 @@ class ChatServiceTest {
         assertNull(response.threadId());
         assertEquals("Reply from the assistant", response.answer());
         assertEquals(List.of("Canvas context: course"), response.citations());
+        assertNull(response.assistantPayload());
         assertTrue(response.messages().isEmpty());
+    }
+
+    @Test
+    void getSessionsParsesStoredDraftMarkersIntoStructuredTranscriptPayload() {
+        chatService = createChatService();
+        AppUser user = buildUser();
+        ChatSession session = new ChatSession();
+        ReflectionTestUtils.setField(session, "id", 17L);
+        session.setUser(user);
+        session.setTitle("Canvas AI Chat");
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(chatSessionRepository.findByUserIdOrderByUpdatedAtDesc(11L))
+                .thenReturn(List.of(session));
+        when(chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(17L))
+                .thenReturn(List.of(
+                        buildMessage(
+                                402L,
+                                "assistant",
+                                "EMAIL_RECIPIENT\n"
+                                        + "Name: Scott Swanson\n"
+                                        + "Email: swanson@wisc.edu\n"
+                                        + "Role: instructor\n"
+                                        + "END_EMAIL_RECIPIENT\n"
+                                        + "EMAIL_DRAFT\n"
+                                        + "Subject: Project question\n"
+                                        + "Body:\n"
+                                        + "Dear Professor Swanson,\n\nCould you clarify the milestone?\n"
+                                        + "END_EMAIL_DRAFT"
+                        )
+                ));
+
+        List<ChatSessionResponse> responses = chatService.getSessions();
+        ChatTranscriptMessage transcriptMessage = responses.get(0).messages().get(0);
+        ChatAssistantPayload assistantPayload = transcriptMessage.assistantPayload();
+
+        assertEquals(
+                "I've prepared an email draft for Scott Swanson. Review it below before opening your mail composer.",
+                transcriptMessage.content()
+        );
+        assertNotNull(assistantPayload);
+        assertEquals("email_draft", assistantPayload.type());
+        assertEquals("Project question", assistantPayload.subject());
+        assertEquals("swanson@wisc.edu", assistantPayload.recipient().email());
+    }
+
+    @Test
+    void getSessionsParsesStoredJsonAssistantEnvelopeIntoStructuredTranscriptPayload() {
+        chatService = createChatService();
+        AppUser user = buildUser();
+        ChatSession session = new ChatSession();
+        ReflectionTestUtils.setField(session, "id", 17L);
+        session.setUser(user);
+        session.setTitle("Canvas AI Chat");
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(chatSessionRepository.findByUserIdOrderByUpdatedAtDesc(11L))
+                .thenReturn(List.of(session));
+        when(chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(17L))
+                .thenReturn(List.of(
+                        buildMessage(
+                                402L,
+                                "assistant",
+                                "{\"display\":\"I've prepared an email draft for Scott Swanson. Review it below before opening your mail composer.\","
+                                        + "\"assistantPayload\":{\"type\":\"email_draft\",\"subject\":\"Project question\","
+                                        + "\"body\":\"Dear Professor Swanson,\\n\\nCould you clarify the milestone?\","
+                                        + "\"recipient\":{\"name\":\"Scott Swanson\",\"email\":\"swanson@wisc.edu\",\"role\":\"instructor\"}}}"
+                        )
+                ));
+
+        List<ChatSessionResponse> responses = chatService.getSessions();
+        ChatTranscriptMessage transcriptMessage = responses.get(0).messages().get(0);
+        ChatAssistantPayload assistantPayload = transcriptMessage.assistantPayload();
+
+        assertEquals(
+                "I've prepared an email draft for Scott Swanson. Review it below before opening your mail composer.",
+                transcriptMessage.content()
+        );
+        assertNotNull(assistantPayload);
+        assertEquals("email_draft", assistantPayload.type());
+        assertEquals("Project question", assistantPayload.subject());
+        assertEquals("swanson@wisc.edu", assistantPayload.recipient().email());
     }
 
     @Test
