@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "description": "Project 19 Chrome extension scaffold for Canvas.",
   "permissions": [
-    "storage"
+    "storage",
+    "tabs"
   ],
   "background": {
     "service_worker": "background.js"
@@ -37,6 +38,7 @@
         "scripts/react.production.min.js",
         "scripts/content.js",
         "scripts/page-reader.js",
+        "scripts/piazza/piazzaCanvasBridge.js",
         "scripts/chat-launcher.js",
         "scripts/calendar/calendar.js"
       ],
@@ -46,8 +48,19 @@
       ],
       "run_at": "document_idle",
       "all_frames": false
+    },
+    {
+      "matches": [
+        "https://piazza.com/*",
+        "https://*.piazza.com/*"
+      ],
+      "js": [
+        "scripts/piazza/piazzaPageAutofill.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
     }
-],
+  ],
 "web_accessible_resources": [
   {
     "resources": [
@@ -62,6 +75,8 @@
   "host_permissions": [
     "https://*.instructure.com/*",
     "https://canvas.wisc.edu/*",
+    "https://piazza.com/*",
+    "https://*.piazza.com/*",
     "http://localhost:8080/*"
   ],
   "icons": {

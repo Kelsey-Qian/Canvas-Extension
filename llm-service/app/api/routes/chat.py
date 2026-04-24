@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 from sqlalchemy.orm import Session
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.services.chat_service import ChatService
@@ -8,7 +8,11 @@ router = APIRouter()
 chat_service = ChatService()
 
 @router.post("", response_model=ChatResponse)
-def send_chat(request: ChatRequest, db: Session = Depends(get_db)):
+def send_chat(
+    request: ChatRequest,
+    db: Session = Depends(get_db),
+    x_canvas_token: str | None = Header(default=None),
+):
     """
     Process a chat message and persist conversation to database.
 
@@ -37,5 +41,6 @@ def send_chat(request: ChatRequest, db: Session = Depends(get_db)):
         page_url=request.pageUrl,
         title=request.title,
         page_context=request.pageContext,
+        canvas_token=x_canvas_token,
     )
     return ChatResponse(**result)

@@ -54,6 +54,15 @@ public class Course extends BaseTimeEntity {
     @Column(name = "preferred_contact_notes", length = 2000)
     private String preferredContactNotes;
 
+    @Column(name = "piazza_enabled")
+    private Boolean piazzaEnabled;
+
+    @Column(name = "piazza_canvas_url", length = 1024)
+    private String piazzaCanvasUrl;
+
+    @Column(name = "piazza_last_synced")
+    private LocalDateTime piazzaLastSynced;
+
     @Column(name = "last_synced")
     private LocalDateTime lastSynced;
 
@@ -139,6 +148,30 @@ public class Course extends BaseTimeEntity {
 
     public void setPreferredContactNotes(String preferredContactNotes) {
         this.preferredContactNotes = preferredContactNotes;
+    }
+
+    public Boolean getPiazzaEnabled() {
+        return piazzaEnabled;
+    }
+
+    public void setPiazzaEnabled(Boolean piazzaEnabled) {
+        this.piazzaEnabled = piazzaEnabled;
+    }
+
+    public String getPiazzaCanvasUrl() {
+        return piazzaCanvasUrl;
+    }
+
+    public void setPiazzaCanvasUrl(String piazzaCanvasUrl) {
+        this.piazzaCanvasUrl = piazzaCanvasUrl;
+    }
+
+    public LocalDateTime getPiazzaLastSynced() {
+        return piazzaLastSynced;
+    }
+
+    public void setPiazzaLastSynced(LocalDateTime piazzaLastSynced) {
+        this.piazzaLastSynced = piazzaLastSynced;
     }
 
     public LocalDateTime getLastSynced() {

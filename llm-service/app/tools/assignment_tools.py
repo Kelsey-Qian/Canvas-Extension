@@ -1,14 +1,9 @@
-from langchain_core.tools import tool
-import httpx
-import os
 import json
-from app.llm.phi_middleware import anonymize_for_llm
+import httpx
+from langchain_core.tools import tool
 
-SPRING_BOOT_URL = os.getenv("SPRING_BOOT_URL", "http://localhost:8080")
-
-
-def _sanitize_tool_output(text: str) -> str:
-    return anonymize_for_llm(text) or text
+from app.tools.backend_client import build_backend_headers, sanitize_tool_output
+from app.tools.backend_client import SPRING_BOOT_URL
 
 
 @tool
@@ -26,17 +21,17 @@ def get_course_assignments(course_id: int) -> str:
     try:
         with httpx.Client(timeout=10.0) as client:
             url = f"{SPRING_BOOT_URL}/api/assignments/course/{course_id}"
-            response = client.get(url)
+            response = client.get(url, headers=build_backend_headers())
 
             if response.status_code == 200 and not response.json():
                 sync_url = f"{SPRING_BOOT_URL}/api/assignments/course/{course_id}/sync"
-                response = client.post(sync_url)
+                response = client.post(sync_url, headers=build_backend_headers())
 
             response.raise_for_status()
             assignments = response.json()
 
             if not assignments:
-                return _sanitize_tool_output(
+                return sanitize_tool_output(
                     f"No assignments found for course {course_id}"
                 )
 
@@ -76,10 +71,10 @@ def get_course_assignments(course_id: int) -> str:
 
                 result.append("\n" + "-" * 50 + "\n")
 
-            return _sanitize_tool_output("\n".join(result))
+            return sanitize_tool_output("\n".join(result))
 
     except Exception as e:
-        return _sanitize_tool_output(f"Error fetching assignments: {str(e)}")
+        return sanitize_tool_output(f"Error fetching assignments: {str(e)}")
 
 
 @tool
@@ -97,13 +92,13 @@ def sync_course_assignments(course_id: int) -> str:
     try:
         with httpx.Client(timeout=30.0) as client:
             url = f"{SPRING_BOOT_URL}/api/assignments/course/{course_id}/sync"
-            response = client.post(url)
+            response = client.post(url, headers=build_backend_headers())
             response.raise_for_status()
             assignments = response.json()
 
-            return _sanitize_tool_output(
+            return sanitize_tool_output(
                 f"Successfully synced {len(assignments)} assignments for course {course_id}"
             )
 
     except Exception as e:
-        return _sanitize_tool_output(f"Error syncing assignments: {str(e)}")
+        return sanitize_tool_output(f"Error syncing assignments: {str(e)}")

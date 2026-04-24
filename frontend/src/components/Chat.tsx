@@ -9,6 +9,17 @@ interface ParsedEmailDraft {
   body: string;
 }
 
+interface ParsedPiazzaDraft {
+  title: string;
+  body: string;
+}
+
+interface ParsedPiazzaCourseMetadata {
+  canvasCourseId: number;
+  courseName: string;
+  piazzaCanvasUrl: string | null;
+}
+
 interface ParsedEmailRecipient {
   name: string;
   email: string;
@@ -20,9 +31,19 @@ interface EmailDraftComposer extends ParsedEmailDraft {
   sourceMessageId: number;
 }
 
+interface PiazzaDraftComposer extends ParsedPiazzaDraft {
+  sourceMessageId: number;
+  canvasCourseId: number | null;
+  courseName: string | null;
+  piazzaCanvasUrl: string | null;
+}
+
 type ComposeTarget = 'gmail' | 'outlook';
 
 const EMAIL_DRAFT_PATTERN = /EMAIL_DRAFT\s*Subject:\s*(.+?)\s*Body:\s*([\s\S]*?)\s*END_EMAIL_DRAFT/s;
+const PIAZZA_DRAFT_PATTERN = /PIAZZA_DRAFT\s*Title:\s*(.+?)\s*Body:\s*([\s\S]*?)\s*END_PIAZZA_DRAFT/s;
+const PIAZZA_COURSE_PATTERN =
+  /PIAZZA_COURSE\s*CanvasCourseId:\s*(\d+)\s*CourseName:\s*(.*?)\s*PiazzaCanvasUrl:\s*(.*?)\s*END_PIAZZA_COURSE/s;
 const EMAIL_RECIPIENT_PATTERN =
   /EMAIL_RECIPIENT\s*Name:\s*(.*?)\s*Email:\s*(.*?)\s*Role:\s*(.*?)\s*END_EMAIL_RECIPIENT/s;
 const PAGE_CONTEXT_MAX_AGE_MS = 15_000;
@@ -82,6 +103,45 @@ function parseEmailRecipient(content: string): ParsedEmailRecipient | null {
   return { name, email, role };
 }
 
+function parsePiazzaDraft(content: string): ParsedPiazzaDraft | null {
+  const match = content.match(PIAZZA_DRAFT_PATTERN);
+
+  if (!match) {
+    return null;
+  }
+
+  const title = match[1].trim();
+  const body = match[2].trim();
+
+  if (!title || !body) {
+    return null;
+  }
+
+  return { title, body };
+}
+
+function parsePiazzaCourseMetadata(content: string): ParsedPiazzaCourseMetadata | null {
+  const match = content.match(PIAZZA_COURSE_PATTERN);
+
+  if (!match) {
+    return null;
+  }
+
+  const canvasCourseId = Number(match[1]);
+  if (Number.isNaN(canvasCourseId)) {
+    return null;
+  }
+
+  const courseName = match[2].trim();
+  const piazzaCanvasUrl = match[3].trim();
+
+  return {
+    canvasCourseId,
+    courseName,
+    piazzaCanvasUrl: piazzaCanvasUrl || null,
+  };
+}
+
 function parseCanvasCourseId(url: string | null | undefined): number | null {
   if (!url) {
     return null;
@@ -117,6 +177,30 @@ function buildOutlookComposeUrl(draft: EmailDraftComposer): string {
   });
 
   return `https://outlook.office.com/mail/deeplink/compose?${params.toString()}`;
+}
+
+function getChromeRuntimeApi() {
+  const chromeApi = (globalThis as { chrome?: any }).chrome;
+  return chromeApi?.runtime?.sendMessage ? chromeApi : null;
+}
+
+function sendRuntimeMessage<T>(message: unknown): Promise<T> {
+  const chromeApi = getChromeRuntimeApi();
+  if (!chromeApi) {
+    return Promise.reject(new Error('Chrome extension messaging is unavailable.'));
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    chromeApi.runtime.sendMessage(message, (response: T) => {
+      const runtimeError = chromeApi.runtime.lastError;
+      if (runtimeError) {
+        reject(new Error(runtimeError.message));
+        return;
+      }
+
+      resolve(response);
+    });
+  });
 }
 
 function getSuggestedRecipient(contactInfo: CourseContactInfo | null): string {
@@ -337,6 +421,9 @@ export default function Chat() {
   const [currentPageMetadata, setCurrentPageMetadata] = useState<PageMetadata | null>(null);
   const [courseContactInfo, setCourseContactInfo] = useState<CourseContactInfo | null>(null);
   const [draftComposer, setDraftComposer] = useState<EmailDraftComposer | null>(null);
+  const [piazzaDraftComposer, setPiazzaDraftComposer] = useState<PiazzaDraftComposer | null>(null);
+  const [piazzaDraftCopied, setPiazzaDraftCopied] = useState(false);
+  const [isOpeningPiazzaDraft, setIsOpeningPiazzaDraft] = useState(false);
   const [lastRecipientEmail, setLastRecipientEmail] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -358,7 +445,7 @@ export default function Chat() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, draftComposer]);
+  }, [messages, draftComposer, piazzaDraftComposer]);
 
   useEffect(() => {
     if (!isExtensionMode) {
@@ -538,31 +625,57 @@ export default function Chat() {
     setMessages([]);
     setError(null);
     setDraftComposer(null);
+    setPiazzaDraftComposer(null);
+    setPiazzaDraftCopied(false);
+    setIsOpeningPiazzaDraft(false);
   };
 
   const handleOpenDraftComposer = (message: Message) => {
-  const parsedDraft = parseEmailDraft(message.content);
-  if (!parsedDraft) {
-    return;
-  }
-  const parsedRecipient = parseEmailRecipient(message.content);
+    const parsedDraft = parseEmailDraft(message.content);
+    if (!parsedDraft) {
+      return;
+    }
+    const parsedRecipient = parseEmailRecipient(message.content);
 
-  const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(courseContactInfo);
+    const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(courseContactInfo);
 
-  setDraftComposer({
-    sourceMessageId: message.id,
-    to:
-      parsedRecipient?.email ||
-      inferDraftRecipient(
-        courseContactInfo,
-        messages,
-        message,
-        parsedDraft,
-        fallbackRecipient
-      ),
-    subject: parsedDraft.subject,
-    body: parsedDraft.body,
-  });
+    setDraftComposer({
+      sourceMessageId: message.id,
+      to:
+        parsedRecipient?.email ||
+        inferDraftRecipient(
+          courseContactInfo,
+          messages,
+          message,
+          parsedDraft,
+          fallbackRecipient
+        ),
+      subject: parsedDraft.subject,
+      body: parsedDraft.body,
+    });
+    setPiazzaDraftComposer(null);
+    setPiazzaDraftCopied(false);
+    setError(null);
+  };
+
+  const handleOpenPiazzaDraftComposer = (message: Message) => {
+    const parsedDraft = parsePiazzaDraft(message.content);
+    if (!parsedDraft) {
+      return;
+    }
+    const parsedCourseMetadata = parsePiazzaCourseMetadata(message.content);
+
+    setPiazzaDraftComposer({
+      sourceMessageId: message.id,
+      title: parsedDraft.title,
+      body: parsedDraft.body,
+      canvasCourseId: parsedCourseMetadata?.canvasCourseId ?? currentCanvasCourseId,
+      courseName: parsedCourseMetadata?.courseName ?? null,
+      piazzaCanvasUrl: parsedCourseMetadata?.piazzaCanvasUrl ?? null,
+    });
+    setDraftComposer(null);
+    setPiazzaDraftCopied(false);
+    setIsOpeningPiazzaDraft(false);
     setError(null);
   };
 
@@ -607,6 +720,82 @@ export default function Chat() {
     setLastRecipientEmail(draftComposer.to.trim());
   };
 
+  const handlePiazzaDraftFieldChange = (
+    field: keyof Omit<PiazzaDraftComposer, 'sourceMessageId'>,
+    value: string
+  ) => {
+    setPiazzaDraftComposer((currentDraft) => {
+      if (!currentDraft) {
+        return currentDraft;
+      }
+
+      return {
+        ...currentDraft,
+        [field]: value,
+      };
+    });
+    setPiazzaDraftCopied(false);
+  };
+
+  const handleCopyPiazzaDraft = async () => {
+    if (!piazzaDraftComposer) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(
+        `Title: ${piazzaDraftComposer.title}\n\n${piazzaDraftComposer.body}`
+      );
+      setPiazzaDraftCopied(true);
+      setError(null);
+    } catch {
+      setError('Failed to copy the Piazza draft to your clipboard.');
+    }
+  };
+
+  const handleOpenPiazzaDraft = async () => {
+    if (!piazzaDraftComposer) {
+      return;
+    }
+
+    if (!isExtensionMode) {
+      setError('Open in Piazza is only available from the Canvas extension.');
+      return;
+    }
+
+    if (!piazzaDraftComposer.canvasCourseId && !piazzaDraftComposer.piazzaCanvasUrl) {
+      setError('This draft is missing the target course information. Ask the chat which course to post to first.');
+      return;
+    }
+
+    setIsOpeningPiazzaDraft(true);
+
+    try {
+      const response = await sendRuntimeMessage<{ success?: boolean; error?: string }>({
+        type: 'openPiazzaDraft',
+        draft: {
+          title: piazzaDraftComposer.title,
+          body: piazzaDraftComposer.body,
+          courseName: piazzaDraftComposer.courseName,
+          canvasCourseId: piazzaDraftComposer.canvasCourseId,
+          piazzaCanvasUrl: piazzaDraftComposer.piazzaCanvasUrl,
+          sourcePageUrl: getPageUrl(currentPageMetadata),
+        },
+      });
+
+      if (!response?.success) {
+        throw new Error(response?.error || 'Could not open the Piazza page for this course.');
+      }
+
+      setError(null);
+      setPiazzaDraftCopied(false);
+    } catch (openError) {
+      setError(openError instanceof Error ? openError.message : 'Failed to open Piazza.');
+    } finally {
+      setIsOpeningPiazzaDraft(false);
+    }
+  };
+
   const recommendedComposeTarget = draftComposer
     ? getRecommendedComposeTarget(draftComposer.to, courseContactInfo)
     : 'gmail';
@@ -627,15 +816,11 @@ export default function Chat() {
       )}
 
       <div className="chat-messages">
-        {messages.length === 0 && (
-          <div className="chat-empty">
-            <p>Hi! How can I help you with Canvas today?</p>
-          </div>
-        )}
-
         {messages.map((message) => {
           const parsedEmailDraft =
             message.role === 'assistant' ? parseEmailDraft(message.content) : null;
+          const parsedPiazzaDraft =
+            message.role === 'assistant' ? parsePiazzaDraft(message.content) : null;
 
           return (
             <div
@@ -645,17 +830,44 @@ export default function Chat() {
               <div className="message-content">
                 <div className="message-text">
                   {parsedEmailDraft ? (
-                    <div className="email-draft-preview">
-                      <p className="email-draft-preview-title">Email draft ready.</p>
-                      <p className="email-draft-preview-subject">
-                        <strong>Subject:</strong> {parsedEmailDraft.subject}
-                      </p>
-                      <div className="email-draft-preview-body">{parsedEmailDraft.body}</div>
-                      <div className="email-draft-actions">
+                    <div className="assistant-draft-card">
+                      <div className="assistant-draft-badge">Email draft ready</div>
+                      <div className="assistant-draft-field">
+                        <span>Subject</span>
+                        <strong>{parsedEmailDraft.subject}</strong>
+                      </div>
+                      <div className="assistant-draft-field assistant-draft-body">
+                        <span>Body</span>
+                        <div>{parsedEmailDraft.body}</div>
+                      </div>
+                      <div className="assistant-draft-actions">
                         <button
                           type="button"
-                          className="email-draft-button"
+                          className="assistant-draft-button"
                           onClick={() => handleOpenDraftComposer(message)}
+                        >
+                          Review Draft
+                        </button>
+                      </div>
+                    </div>
+                  ) : parsedPiazzaDraft ? (
+                    <div className="assistant-draft-card">
+                      <div className="assistant-draft-badge assistant-draft-badge-piazza">
+                        Piazza draft ready
+                      </div>
+                      <div className="assistant-draft-field">
+                        <span>Title</span>
+                        <strong>{parsedPiazzaDraft.title}</strong>
+                      </div>
+                      <div className="assistant-draft-field assistant-draft-body">
+                        <span>Body</span>
+                        <div>{parsedPiazzaDraft.body}</div>
+                      </div>
+                      <div className="assistant-draft-actions">
+                        <button
+                          type="button"
+                          className="assistant-draft-button"
+                          onClick={() => handleOpenPiazzaDraftComposer(message)}
                         >
                           Review Draft
                         </button>
@@ -795,6 +1007,77 @@ export default function Chat() {
         </div>
       )}
 
+      {piazzaDraftComposer && (
+        <div className="email-composer">
+          <div className="email-composer-header">
+            <div>
+              <h3>Review Piazza Draft</h3>
+              <p>Edit the draft, then open the course Piazza page to review before posting.</p>
+            </div>
+            <button
+              type="button"
+              className="email-composer-close"
+              onClick={() => {
+                setPiazzaDraftComposer(null);
+                setPiazzaDraftCopied(false);
+                setIsOpeningPiazzaDraft(false);
+              }}
+            >
+              Close
+            </button>
+          </div>
+
+          <label className="email-composer-label">
+            Title
+            <input
+              className="email-composer-input"
+              type="text"
+              value={piazzaDraftComposer.title}
+              onChange={(e) => handlePiazzaDraftFieldChange('title', e.target.value)}
+            />
+          </label>
+
+          <label className="email-composer-label">
+            Body
+            <textarea
+              className="email-composer-textarea"
+              value={piazzaDraftComposer.body}
+              onChange={(e) => handlePiazzaDraftFieldChange('body', e.target.value)}
+              rows={8}
+            />
+          </label>
+
+          <div className="email-composer-actions">
+            <button
+              type="button"
+              className="piazza-open-button"
+              onClick={() => void handleOpenPiazzaDraft()}
+              disabled={isOpeningPiazzaDraft}
+            >
+              {isOpeningPiazzaDraft ? 'Opening Piazza...' : 'Open in Piazza'}
+            </button>
+            <button
+              type="button"
+              className="discussion-copy-button"
+              onClick={() => void handleCopyPiazzaDraft()}
+            >
+              {piazzaDraftCopied ? 'Copied' : 'Copy Draft'}
+            </button>
+            <button
+              type="button"
+              className="email-composer-secondary"
+              onClick={() => {
+                setPiazzaDraftComposer(null);
+                setPiazzaDraftCopied(false);
+                setIsOpeningPiazzaDraft(false);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="chat-input-container">
         <textarea
           ref={inputRef}
@@ -802,7 +1085,7 @@ export default function Chat() {
           value={inputMessage}
           onChange={(e) => setInputMessage(e.target.value)}
           onKeyPress={handleKeyPress}
-          placeholder="Ask about assignments, deadlines, courses..."
+          placeholder="Message Canvas AI..."
           rows={2}
           disabled={isLoading}
         />

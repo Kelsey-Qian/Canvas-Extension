@@ -8,6 +8,8 @@ public record CourseResponse(
         Long canvasCourseId,
         String name,
         String courseCode,
-        String termName
+        String termName,
+        Boolean piazzaEnabled,
+        String piazzaCanvasUrl
 ) {
 }

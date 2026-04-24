@@ -1,13 +1,11 @@
-from langchain_core.tools import tool
 import httpx
-import os
-from app.llm.phi_middleware import anonymize_for_llm
+from langchain_core.tools import tool
 
-SPRING_BOOT_URL = os.getenv("SPRING_BOOT_URL", "http://localhost:8080")
-
-
-def _sanitize_tool_output(text: str) -> str:
-    return anonymize_for_llm(text) or text
+from app.tools.backend_client import (
+    SPRING_BOOT_URL,
+    build_backend_headers,
+    sanitize_tool_output,
+)
 
 
 @tool
@@ -22,11 +20,11 @@ def get_course_list() -> str:
     try:
         with httpx.Client(timeout=10.0) as client:
             url = f"{SPRING_BOOT_URL}/api/courses"
-            response = client.get(url)
+            response = client.get(url, headers=build_backend_headers())
 
             if response.status_code == 200 and not response.json():
                 sync_url = f"{SPRING_BOOT_URL}/api/courses/sync"
-                response = client.post(sync_url)
+                response = client.post(sync_url, headers=build_backend_headers())
 
             response.raise_for_status()
             courses = response.json()
@@ -39,10 +37,10 @@ def get_course_list() -> str:
                     f"Code: {course['courseCode']}"
                 )
 
-            return _sanitize_tool_output("\n".join(result))
+            return sanitize_tool_output("\n".join(result))
 
     except Exception as e:
-        return _sanitize_tool_output(f"Error fetching courses: {str(e)}")
+        return sanitize_tool_output(f"Error fetching courses: {str(e)}")
 
 
 @tool
@@ -60,17 +58,17 @@ def get_course_policy(course_id: int) -> str:
     try:
         with httpx.Client(timeout=10.0) as client:
             url = f"{SPRING_BOOT_URL}/api/policies/course/{course_id}"
-            response = client.get(url)
+            response = client.get(url, headers=build_backend_headers())
 
             if response.status_code == 200 and not response.json():
                 sync_url = f"{SPRING_BOOT_URL}/api/policies/course/{course_id}/sync"
-                response = client.post(sync_url)
+                response = client.post(sync_url, headers=build_backend_headers())
 
             response.raise_for_status()
             policies = response.json()
 
             if not policies:
-                return _sanitize_tool_output(
+                return sanitize_tool_output(
                     f"No policy information found for course {course_id}"
                 )
 
@@ -84,10 +82,10 @@ def get_course_policy(course_id: int) -> str:
                 result.append(content[:1000])
                 result.append("\n" + "-" * 50 + "\n")
 
-            return _sanitize_tool_output("\n".join(result))
+            return sanitize_tool_output("\n".join(result))
 
     except Exception as e:
-        return _sanitize_tool_output(f"Error fetching policy: {str(e)}")
+        return sanitize_tool_output(f"Error fetching policy: {str(e)}")
 
 
 @tool
@@ -105,7 +103,7 @@ def get_course_contact_info(course_id: int) -> str:
     try:
         with httpx.Client(timeout=10.0) as client:
             url = f"{SPRING_BOOT_URL}/api/courses/canvas/{course_id}/contact-info"
-            response = client.get(url)
+            response = client.get(url, headers=build_backend_headers())
             response.raise_for_status()
             contact = response.json()
 
@@ -146,10 +144,10 @@ def get_course_contact_info(course_id: int) -> str:
                     f"- Recommended compose target: {contact['recommendedComposeTarget']}"
                 )
 
-            return _sanitize_tool_output("\n".join(result))
+            return sanitize_tool_output("\n".join(result))
 
     except Exception as e:
-        return _sanitize_tool_output(f"Error fetching contact info: {str(e)}")
+        return sanitize_tool_output(f"Error fetching contact info: {str(e)}")
 
 
 @tool
@@ -167,13 +165,13 @@ def sync_course_policy(course_id: int) -> str:
     try:
         with httpx.Client(timeout=30.0) as client:
             url = f"{SPRING_BOOT_URL}/api/policies/course/{course_id}/sync"
-            response = client.post(url)
+            response = client.post(url, headers=build_backend_headers())
             response.raise_for_status()
             policies = response.json()
 
-            return _sanitize_tool_output(
+            return sanitize_tool_output(
                 f"Successfully synced {len(policies)} policy documents for course {course_id}"
             )
 
     except Exception as e:
-        return _sanitize_tool_output(f"Error syncing policy: {str(e)}")
+        return sanitize_tool_output(f"Error syncing policy: {str(e)}")

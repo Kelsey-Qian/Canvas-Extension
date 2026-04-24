@@ -59,6 +59,22 @@
   height: 100%;
   color: #9ca3af;
   font-size: 1.125rem;
+  text-align: center;
+}
+
+.chat-empty-copy {
+  max-width: 420px;
+}
+
+.chat-empty-copy p {
+  margin: 0;
+}
+
+.chat-empty-subtext {
+  margin-top: 0.6rem !important;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: #6b7280;
 }
 
 .message {
@@ -170,53 +186,68 @@
 }
 
 /* ========================================
-   Email Draft
+   Draft Cards
    ======================================== */
 
-.email-draft-preview {
+.assistant-draft-card {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.75rem;
 }
 
-.email-draft-preview-title,
-.email-draft-preview-subject {
-  margin: 0;
+.assistant-draft-badge {
+  align-self: flex-start;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
-.email-draft-preview-title {
-  font-weight: 600;
-  color: #1f2937;
+.assistant-draft-badge-piazza {
+  background: #fef3c7;
+  color: #92400e;
 }
 
-.email-draft-preview-subject {
-  color: #374151;
+.assistant-draft-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
-.email-draft-preview-body {
+.assistant-draft-field span {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #6b7280;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.assistant-draft-body div {
   white-space: pre-wrap;
-  color: #1f2937;
 }
 
-.email-draft-actions {
+.assistant-draft-actions {
   display: flex;
   justify-content: flex-start;
 }
 
-.email-draft-button {
-  padding: 0.55rem 0.85rem;
-  border: 1px solid #d1d5db;
+.assistant-draft-button {
+  padding: 0.65rem 0.9rem;
+  border: none;
   border-radius: 8px;
-  background: white;
-  color: #374151;
+  background: #0f766e;
+  color: white;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s ease, border-color 0.2s ease;
+  transition: background 0.2s ease;
 }
 
-.email-draft-button:hover {
-  background: #f9fafb;
-  border-color: #9ca3af;
+.assistant-draft-button:hover {
+  background: #115e59;
 }
 
 .email-composer {
@@ -256,6 +287,60 @@
   color: #374151;
   font-weight: 600;
   cursor: pointer;
+}
+
+.email-contact-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid #fcd34d;
+}
+
+.email-contact-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.email-contact-summary-item span {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #92400e;
+}
+
+.email-contact-note {
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 0.875rem;
+}
+
+.email-recipient-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.email-recipient-pill {
+  padding: 0.55rem 0.8rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: white;
+  color: #0f172a;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.email-recipient-pill:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
 }
 
 .email-composer-label {
@@ -311,9 +396,81 @@
   background: #5568d3;
 }
 
+.piazza-open-button {
+  padding: 0.75rem 1rem;
+  border: none;
+  border-radius: 8px;
+  background: #b45309;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.piazza-open-button:hover:not(:disabled) {
+  background: #92400e;
+}
+
+.discussion-copy-button {
+  padding: 0.75rem 1rem;
+  border: none;
+  border-radius: 8px;
+  background: #92400e;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.discussion-copy-button:hover {
+  background: #78350f;
+}
+
+.piazza-open-button:disabled,
+.discussion-copy-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 .email-composer-secondary:hover,
 .email-composer-close:hover {
   background: #f9fafb;
+}
+
+/* ========================================
+   Helper Chips
+   ======================================== */
+
+.chat-helper-row {
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.75rem 1.5rem 0;
+  background: white;
+  border-top: 1px solid #e5e7eb;
+}
+
+.chat-helper-chip {
+  padding: 0.5rem 0.85rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.chat-helper-chip:hover:not(:disabled) {
+  border-color: #94a3b8;
+  background: #f1f5f9;
+}
+
+.chat-helper-chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 /* ========================================
@@ -512,6 +669,7 @@
 }
 
 @media (max-width: 640px) {
+  .chat-helper-row,
   .email-composer,
   .chat-input-container {
     padding-left: 1rem;
@@ -520,12 +678,15 @@
 
   .email-composer-header,
   .email-composer-actions,
-  .chat-input-container {
+  .chat-input-container,
+  .email-recipient-pills {
     flex-direction: column;
   }
 
   .chat-send-button,
   .gmail-open-button,
+  .piazza-open-button,
+  .discussion-copy-button,
   .email-composer-close,
   .email-composer-secondary {
     width: 100%;
