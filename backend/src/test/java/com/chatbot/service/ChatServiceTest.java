@@ -139,7 +139,7 @@ class ChatServiceTest {
         ChatTranscriptMessage transcriptMessage = response.messages().get(0);
         assertEquals(301L, transcriptMessage.id());
         assertEquals("assistant", transcriptMessage.role());
-        assertEquals("Persisted reply", transcriptMessage.content());
+        assertEquals("Reply without a thread id", transcriptMessage.content());
         assertNotNull(transcriptMessage.createdAt());
         assertNull(transcriptMessage.assistantPayload());
     }
