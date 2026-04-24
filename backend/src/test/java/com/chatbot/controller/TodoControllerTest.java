@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -107,6 +108,47 @@ class TodoControllerTest {
                 .andExpect(jsonPath("$.status").value("pending"))
                 .andExpect(jsonPath("$.priority").value("medium"))
                 .andExpect(jsonPath("$.reminderEnabled").value(false));
+    }
+
+    /**
+     * Checks that PUT /api/todos/{todoId} returns 200 OK with the updated todo response.
+     */
+    @Test
+    void updateTodoReturnsUpdatedTodoResponse() throws Exception {
+        when(todoService.updateTodo(any(), any())).thenReturn(
+                new TodoResponse(
+                        12L,
+                        "Read chapter 6",
+                        "Updated notes",
+                        "custom",
+                        "pending",
+                        "medium",
+                        "2026-05-02T10:30",
+                        true,
+                        null,
+                        "CS 506",
+                        null
+                )
+        );
+
+        mockMvc.perform(put("/api/todos/12")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Read chapter 6",
+                                  "details": "Updated notes",
+                                  "courseId": null,
+                                  "courseName": "CS 506",
+                                  "priority": "medium",
+                                  "dueAt": "2026-05-02T10:30",
+                                  "reminderEnabled": true
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(12))
+                .andExpect(jsonPath("$.title").value("Read chapter 6"))
+                .andExpect(jsonPath("$.details").value("Updated notes"))
+                .andExpect(jsonPath("$.courseName").value("CS 506"));
     }
 
     /**

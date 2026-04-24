@@ -141,7 +141,7 @@ erDiagram
 
 ## REST API
 
-All endpoints are served by the Spring Boot backend at `http://localhost:8080` and respond with JSON. In the current single-user dev configuration the backend resolves the active user from `APP_DEFAULT_USER_EMAIL` (default `demo-user@example.com`).
+All endpoints are served by the Spring Boot backend at `http://localhost:8080` and respond with JSON. User data is resolved from the Canvas identity behind the `X-Canvas-Token` header sent by the extension.
 
 ### Health
 | Method | Path | Description |
@@ -170,7 +170,7 @@ All endpoints are served by the Spring Boot backend at `http://localhost:8080` a
 ### Reminders
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/reminders/active` | Return popup reminders currently due. Optional `X-Canvas-Token` header used server-side for Canvas lookups. |
+| GET | `/api/reminders/active` | Return popup reminders currently due. Requires `X-Canvas-Token` so reminders are scoped to the current Canvas user. |
 | PATCH | `/api/reminders/{deliveryId}/dismiss` | Mark a popup reminder as dismissed. |
 | GET | `/api/reminders/rules` | Return the current user's popup reminder rule (seeds a default 30-minute rule if none exists). |
 | PATCH | `/api/reminders/rules/{id}` | Update the offset or enabled flag of a reminder rule. |
@@ -248,16 +248,9 @@ The `db-bootstrap` one-shot container applies `init-db/01-schema.sql` on first s
 curl http://localhost:8080/api/health
 ```
 
-### 2. Seed a default user
+### 2. User provisioning
 
-The backend expects at least one row in `app_user`. On a fresh database, insert the demo user:
-
-```bash
-docker exec chatbot-mysql mysql -uchatbot_user -pchatbot_pass chatbot_db \
-  -e "INSERT IGNORE INTO app_user (canvas_id, full_name, email) VALUES (1, 'Demo User', 'demo-user@example.com');"
-```
-
-This email matches `APP_DEFAULT_USER_EMAIL` in `docker-compose.yml`.
+No manual seed user is required. On the first authenticated API request, the backend calls Canvas `GET /users/self/profile` using `X-Canvas-Token`, then creates (or reuses) the corresponding `app_user` row.
 
 ### 3. Load the Chrome extension
 
@@ -323,7 +316,6 @@ Declared in `docker-compose.yml`; override via a `.env` file at the repo root or
 | `MYSQL_DATABASE` | `chatbot_db` | Local DB name |
 | `MYSQL_USER` / `MYSQL_PASSWORD` | `chatbot_user` / `chatbot_pass` | DB credentials |
 | `MYSQL_ROOT_PASSWORD` | `rootpassword` | MySQL root password |
-| `APP_DEFAULT_USER_EMAIL` | `demo-user@example.com` | Email resolved by `CurrentUserService` |
 | `CANVAS_API_BASE_URL` | `https://canvas.wisc.edu/api/v1` | Canvas API root |
 | `CANVAS_API_TOKEN` | `ASKTAFORTOKEN` | Fallback Canvas token for server-side calls |
 | `APP_REMINDERS_POLL_MS` | `60000` | How often reminder deliveries are generated |

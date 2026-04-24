@@ -7,7 +7,11 @@
  * Depends on: todoApi.js, todoParse.js, todoRender.js
  */
 
-/* global saveUserTask, renderNewTaskInSidebar, parseUserTasks */
+/* global saveUserTask, updateUserTask, renderNewTaskInSidebar, renderWeeklyView, parseUserTasks */
+
+const taskModalState = {
+  editingTaskId: null
+};
 
 /**
  * Builds the inline form panel and inserts it as the second child of the
@@ -28,6 +32,7 @@ function createTaskModal() {
   header.classList.add("canvas-exten-modal-header");
 
   const title = document.createElement("span");
+  title.id = "canvas-exten-task-modal-title";
   title.classList.add("canvas-exten-modal-title");
   title.textContent = "New task";
 
@@ -157,26 +162,37 @@ function buildField({ id, label, optional, type, inputType, placeholder, require
 /**
  * Creates the panel if needed, then reveals it and resets all fields
  */
-function openTaskModal() {
+function openTaskModal(existingTask = null) {
   createTaskModal();
 
   const panel = document.getElementById("canvas-exten-task-modal-inline");
   if (!panel) return;
 
-  // Reset fields
-  const fields = ["canvas-exten-task-title", "canvas-exten-task-desc",
-                  "canvas-exten-task-course", "canvas-exten-task-date",
-                  "canvas-exten-task-time"];
-  fields.forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.value = "";
-  });
+  const modalTitle = document.getElementById("canvas-exten-task-modal-title");
+  const submitBtn = document.getElementById("canvas-exten-task-submit");
+  const titleInput = document.getElementById("canvas-exten-task-title");
+  const descInput = document.getElementById("canvas-exten-task-desc");
+  const courseInput = document.getElementById("canvas-exten-task-course");
+  const dateInput = document.getElementById("canvas-exten-task-date");
+  const timeInput = document.getElementById("canvas-exten-task-time");
+
+  const isEditing = Boolean(existingTask && existingTask.id);
+  taskModalState.editingTaskId = isEditing ? existingTask.id : null;
+
+  if (modalTitle) modalTitle.textContent = isEditing ? "Edit task" : "New task";
+  if (submitBtn) submitBtn.textContent = isEditing ? "Save changes" : "Add task";
+
+  if (titleInput) titleInput.value = existingTask?.title || "";
+  if (descInput) descInput.value = existingTask?.description || "";
+  if (courseInput) courseInput.value = existingTask?.course || "";
+  if (dateInput) dateInput.value = isEditing ? formatDateForInput(existingTask?.dueDate) : "";
+  if (timeInput) timeInput.value = isEditing ? formatTimeForInput(existingTask?.dueDate) : "";
 
   const errorMsg = document.getElementById("canvas-exten-task-error");
   if (errorMsg) errorMsg.style.display = "none";
 
   panel.classList.add("is-open");
-  document.getElementById("canvas-exten-task-title")?.focus();
+  titleInput?.focus();
 }
 
 /**
@@ -185,6 +201,21 @@ function openTaskModal() {
 function closeTaskModal() {
   const panel = document.getElementById("canvas-exten-task-modal-inline");
   if (panel) panel.classList.remove("is-open");
+  taskModalState.editingTaskId = null;
+}
+
+function formatDateForInput(dateValue) {
+  if (!dateValue) return "";
+  const date = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString().slice(0, 10);
+}
+
+function formatTimeForInput(dateValue) {
+  if (!dateValue) return "";
+  const date = dateValue instanceof Date ? dateValue : new Date(dateValue);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
 /**
@@ -222,17 +253,42 @@ async function handleTaskSubmit() {
   submitBtn.disabled = true;
   submitBtn.textContent = "Saving...";
 
-  const savedTask = await saveUserTask(taskData);
+  const isEditing = Boolean(taskModalState.editingTaskId);
+  const updateResult = isEditing
+    ? await updateUserTask(taskModalState.editingTaskId, taskData)
+    : null;
+  const savedTask = isEditing ? updateResult?.data : await saveUserTask(taskData);
 
   submitBtn.disabled = false;
-  submitBtn.textContent = "Add task";
+  submitBtn.textContent = isEditing ? "Save changes" : "Add task";
 
   if (!savedTask) {
-    errorMsg.textContent = "Failed to save task. Please try again.";
+    errorMsg.textContent = isEditing
+      ? (updateResult?.error || "Failed to update task. Please try again.")
+      : "Failed to save task. Please try again.";
     errorMsg.style.display = "block";
     return;
   }
 
-  renderNewTaskInSidebar(parseUserTasks([savedTask])[0]);
+  const parsedTask = parseUserTasks([savedTask])[0];
+  if (Array.isArray(window.allAssignments)) {
+    if (isEditing) {
+      const idx = window.allAssignments.findIndex(task => task.id === parsedTask.id);
+      if (idx >= 0) {
+        window.allAssignments[idx] = { ...window.allAssignments[idx], ...parsedTask };
+      } else {
+        window.allAssignments.push(parsedTask);
+      }
+    } else {
+      window.allAssignments.push(parsedTask);
+    }
+  }
+
+  if (typeof renderWeeklyView === "function") {
+    renderWeeklyView();
+  } else if (!isEditing) {
+    renderNewTaskInSidebar(parsedTask);
+  }
+
   closeTaskModal();
 }

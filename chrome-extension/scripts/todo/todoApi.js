@@ -64,6 +64,25 @@ async function saveUserTask(taskData) {
   });
 }
 
+/**
+ * Updates a user-created task in the backend.
+ */
+async function updateUserTask(taskId, taskData) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: "updateUserTask", taskId, task: taskData }, (response) => {
+      if (chrome.runtime.lastError) {
+        console.error("Failed to update task:", chrome.runtime.lastError);
+        resolve({ data: null, error: "Failed to update task." });
+        return;
+      }
+      resolve({
+        data: response?.data || null,
+        error: response?.error || null
+      });
+    });
+  });
+}
+
 async function deleteUserTask(taskId) {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage({ type: "deleteUserTask", taskId }, (response) => {

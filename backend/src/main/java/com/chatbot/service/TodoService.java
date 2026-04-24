@@ -91,6 +91,45 @@ public class TodoService {
     }
 
     /**
+     * Updates a custom todo item for the current user.
+     *
+     * @param todoId identifier of the todo to update
+     * @param request todo update payload
+     * @return updated todo response
+     */
+    @Transactional
+    public TodoResponse updateTodo(Long todoId, TodoRequest request) {
+        AppUser user = currentUserService.getDefaultUser();
+        TodoItem todoItem = todoItemRepository.findByIdAndUserId(todoId, user.getId())
+                .orElseThrow(() -> new IllegalArgumentException("Todo not found"));
+
+        if (todoItem.getSourceType() != null && !todoItem.getSourceType().isBlank() && !"custom".equals(todoItem.getSourceType())) {
+            throw new IllegalArgumentException("Only custom todos can be edited");
+        }
+        if (todoItem.getSourceType() == null || todoItem.getSourceType().isBlank()) {
+            todoItem.setSourceType("custom");
+        }
+
+        todoItem.setTitle(request.title());
+        todoItem.setDetails(request.details());
+        todoItem.setPriority(request.priority() == null || request.priority().isBlank() ? "medium" : request.priority());
+        todoItem.setReminderEnabled(request.reminderEnabled());
+        todoItem.setDueAt(parseDateTime(request.dueAt()));
+
+        if (request.courseId() != null) {
+            Course course = courseRepository.findById(request.courseId())
+                    .orElseThrow(() -> new IllegalArgumentException("Course not found"));
+            todoItem.setCourse(course);
+        } else if (request.courseName() != null && !request.courseName().isBlank()) {
+            todoItem.setCourse(resolveManualCourse(request.courseName()));
+        } else {
+            todoItem.setCourse(null);
+        }
+
+        return toResponse(todoItemRepository.save(todoItem));
+    }
+
+    /**
      * Marks a todo as completed and records the completion timestamp.
      *
      * @param todoId identifier of the todo to update

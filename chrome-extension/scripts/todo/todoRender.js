@@ -6,7 +6,7 @@
  * Must be loaded after: todoApi.js, todoParse.js
  */
 
-/* global completeUserTask, incompleteUserTask, setCanvasTaskStatus */
+/* global completeUserTask, incompleteUserTask, deleteUserTask, setCanvasTaskStatus, openTaskModal, renderWeeklyView */
 
 const DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -61,6 +61,48 @@ function createAssignmentItem(item) {
 
   metaContainer.append(itemCourse, itemDue);
   textContainer.append(itemTitle, metaContainer);
+
+  if (item.isUserTask && item.sourceType === "custom") {
+    const actions = document.createElement("div");
+    actions.classList.add("canvas-exten-todo-actions");
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.classList.add("canvas-exten-todo-edit-btn");
+    editBtn.textContent = "Edit";
+    editBtn.addEventListener("click", () => openTaskModal(item));
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.classList.add("canvas-exten-todo-delete-btn");
+    deleteBtn.setAttribute("aria-label", `Delete ${item.title}`);
+    deleteBtn.textContent = "x";
+    deleteBtn.addEventListener("click", async () => {
+      if (!item.id) return;
+      const confirmed = window.confirm("Delete this task?");
+      if (!confirmed) return;
+
+      deleteBtn.disabled = true;
+      const deleted = await deleteUserTask(item.id);
+      if (!deleted) {
+        deleteBtn.disabled = false;
+        return;
+      }
+
+      if (Array.isArray(window.allAssignments)) {
+        window.allAssignments = window.allAssignments.filter(task => task.id !== item.id);
+      }
+      if (typeof renderWeeklyView === "function") {
+        renderWeeklyView();
+      } else {
+        li.remove();
+        updateProgressBar();
+      }
+    });
+
+    actions.append(editBtn, deleteBtn);
+    textContainer.appendChild(actions);
+  }
 
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
