@@ -597,11 +597,23 @@ export default function Chat() {
         pageContext: pageContextSnapshot.content || currentPageContext || undefined,
       });
 
-      if (!threadId) {
+      if (!threadId && response.threadId !== null) {
         setThreadId(String(response.threadId));
       }
 
-      setMessages(response.messages);
+      if (response.messages.length > 0) {
+        setMessages(response.messages);
+      } else if (response.answer) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now() + 1,
+            role: 'assistant',
+            content: response.answer,
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send message');
       setMessages((prev) => prev.filter((msg) => msg.id !== userMessage.id));
