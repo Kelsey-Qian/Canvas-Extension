@@ -344,6 +344,75 @@ class ReminderServiceTest {
         assertTrue(ruleCaptor.getValue().isEnabled());
     }
 
+    /**
+     * Checks that the demo-time "Immediately" option schedules a new reminder
+     * delivery for the current time instead of relative to the due date.
+     */
+    @Test
+    void scheduleReminderDeliveriesUsesCurrentTimeForImmediateRule() {
+        AppUser user = buildUser(20L, "student@example.com");
+        TodoItem todoItem = buildTodo(30L, user, LocalDateTime.of(2026, 4, 22, 17, 0), true);
+        ReminderRule immediateRule = buildRule(40L, user, "in_app_popup", -1);
+
+        when(todoItemRepository.findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed"))
+                .thenReturn(List.of(todoItem));
+        when(reminderRuleRepository.findByUserIdAndChannel(20L, "in_app_popup"))
+                .thenReturn(Optional.of(immediateRule));
+        when(reminderRuleRepository.findByUserIdAndEnabledTrue(20L))
+                .thenReturn(List.of(immediateRule));
+        when(reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(40L, 30L))
+                .thenReturn(Optional.empty());
+        when(reminderDeliveryRepository.save(any(ReminderDelivery.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        LocalDateTime beforeSchedule = LocalDateTime.now();
+        reminderService.scheduleReminderDeliveries();
+        LocalDateTime afterSchedule = LocalDateTime.now();
+
+        ArgumentCaptor<ReminderDelivery> deliveryCaptor = ArgumentCaptor.forClass(ReminderDelivery.class);
+        verify(reminderDeliveryRepository).save(deliveryCaptor.capture());
+        assertTrue(!deliveryCaptor.getValue().getScheduledFor().isBefore(beforeSchedule));
+        assertTrue(!deliveryCaptor.getValue().getScheduledFor().isAfter(afterSchedule));
+    }
+
+    /**
+     * Checks that an existing unsent delivery is moved to "now" when the user
+     * changes the reminder interval to the demo-time "Immediately" option.
+     */
+    @Test
+    void scheduleReminderDeliveriesReschedulesExistingPendingDeliveryForImmediateRule() {
+        AppUser user = buildUser(21L, "student@example.com");
+        TodoItem todoItem = buildTodo(31L, user, LocalDateTime.of(2026, 4, 22, 17, 0), true);
+        ReminderRule immediateRule = buildRule(41L, user, "in_app_popup", -1);
+        ReminderDelivery existingDelivery = buildDelivery(
+                51L,
+                immediateRule,
+                todoItem,
+                LocalDateTime.of(2026, 4, 22, 16, 45),
+                "pending"
+        );
+
+        when(todoItemRepository.findByStatusNotAndDueAtIsNotNullOrderByDueAtAsc("completed"))
+                .thenReturn(List.of(todoItem));
+        when(reminderRuleRepository.findByUserIdAndChannel(21L, "in_app_popup"))
+                .thenReturn(Optional.of(immediateRule));
+        when(reminderRuleRepository.findByUserIdAndEnabledTrue(21L))
+                .thenReturn(List.of(immediateRule));
+        when(reminderDeliveryRepository.findByReminderRuleIdAndTodoItemId(41L, 31L))
+                .thenReturn(Optional.of(existingDelivery));
+        when(reminderDeliveryRepository.save(any(ReminderDelivery.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        LocalDateTime beforeSchedule = LocalDateTime.now();
+        reminderService.scheduleReminderDeliveries();
+        LocalDateTime afterSchedule = LocalDateTime.now();
+
+        ArgumentCaptor<ReminderDelivery> deliveryCaptor = ArgumentCaptor.forClass(ReminderDelivery.class);
+        verify(reminderDeliveryRepository).save(deliveryCaptor.capture());
+        assertTrue(!deliveryCaptor.getValue().getScheduledFor().isBefore(beforeSchedule));
+        assertTrue(!deliveryCaptor.getValue().getScheduledFor().isAfter(afterSchedule));
+    }
+
     private AppUser buildUser(Long id, String email) {
         // Helper method for creating a simple test user.
         AppUser user = new AppUser();

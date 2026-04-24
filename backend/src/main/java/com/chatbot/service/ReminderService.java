@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Handles reminder delivery scheduling, active popup retrieval,
@@ -34,6 +35,7 @@ public class ReminderService {
     private static final Logger log = LoggerFactory.getLogger(ReminderService.class);
     private static final String POPUP_CHANNEL = "in_app_popup";
     private static final int DEFAULT_POPUP_OFFSET_MINUTES = 30;
+    private static final int IMMEDIATE_REMINDER_OFFSET_MINUTES = -1;
 
     private final TodoItemRepository todoItemRepository;
     private final ReminderRuleRepository reminderRuleRepository;
@@ -153,7 +155,7 @@ public class ReminderService {
             List<ReminderRule> rules = reminderRuleRepository
                     .findByUserIdAndEnabledTrue(todoItem.getUser().getId());
             for (ReminderRule rule : rules) {
-                if (scheduleDeliveryIfMissing(rule, todoItem)) {
+                if (scheduleDelivery(rule, todoItem)) {
                     created++;
                 }
             }
@@ -179,21 +181,48 @@ public class ReminderService {
      * @return {@code true} if a new delivery entry was created, {@code false} if
      *         one already existed for this rule and to-do pair
      */
-    private boolean scheduleDeliveryIfMissing(ReminderRule rule, TodoItem todoItem) {
-        if (reminderDeliveryRepository
-                .findByReminderRuleIdAndTodoItemId(rule.getId(), todoItem.getId())
-                .isPresent()) {
-            // A delivery entry already exists for this rule and to-do pair.
+    private boolean scheduleDelivery(ReminderRule rule, TodoItem todoItem) {
+        LocalDateTime scheduledFor = calculateScheduledFor(rule, todoItem);
+        Optional<ReminderDelivery> existingDelivery = reminderDeliveryRepository
+                .findByReminderRuleIdAndTodoItemId(rule.getId(), todoItem.getId());
+        if (existingDelivery.isPresent()) {
+            ReminderDelivery delivery = existingDelivery.get();
+            // ylim76: allow demo-time interval changes such as "Immediately" to
+            // move an unsent reminder forward without creating duplicate rows.
+            if (delivery.getSentAt() == null
+                    && delivery.getScheduledFor() != null
+                    && !delivery.getScheduledFor().equals(scheduledFor)) {
+                delivery.setScheduledFor(scheduledFor);
+                reminderDeliveryRepository.save(delivery);
+            }
             return false;
         }
 
         ReminderDelivery delivery = new ReminderDelivery();
         delivery.setReminderRule(rule);
         delivery.setTodoItem(todoItem);
-        delivery.setScheduledFor(todoItem.getDueAt().minusMinutes(rule.getOffsetMinutes()));
+        delivery.setScheduledFor(scheduledFor);
         delivery.setStatus("pending");
         reminderDeliveryRepository.save(delivery);
         return true;
+    }
+
+    /**
+     * Computes when one reminder delivery should become active for a to-do item.
+     *
+     * <p>Most reminder rules schedule relative to the due date. The demo-only
+     * "Immediately" option uses {@code -1} as a sentinel so the reminder banner
+     * becomes active right away instead of waiting for the due-date window.
+     *
+     * @param rule     the reminder rule that defines the timing strategy
+     * @param todoItem the to-do item associated with the reminder
+     * @return the timestamp when this reminder should become visible
+     */
+    private LocalDateTime calculateScheduledFor(ReminderRule rule, TodoItem todoItem) {
+        if (rule.getOffsetMinutes() == IMMEDIATE_REMINDER_OFFSET_MINUTES) {
+            return LocalDateTime.now();
+        }
+        return todoItem.getDueAt().minusMinutes(rule.getOffsetMinutes());
     }
 
     private ReminderRule ensurePopupRuleExists(AppUser user) {
