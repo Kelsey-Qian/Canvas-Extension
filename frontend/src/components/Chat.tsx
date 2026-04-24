@@ -367,7 +367,6 @@ export default function Chat() {
 
     const handleMessage = (event: MessageEvent) => {
       if (event.data && event.data.type === 'PAGE_CONTENT_RESPONSE') {
-        console.log('[DEBUG] Received page content from parent:', event.data);
         const snapshot = {
           content: event.data.content ?? null,
           metadata: event.data.metadata ?? null,
@@ -418,8 +417,7 @@ export default function Chat() {
           setCourseContactInfo(contactInfo);
         }
       })
-      .catch((fetchError) => {
-        console.warn('[DEBUG] Failed to load course contact info:', fetchError);
+      .catch(() => {
         if (!cancelled) {
           setCourseContactInfo(null);
         }

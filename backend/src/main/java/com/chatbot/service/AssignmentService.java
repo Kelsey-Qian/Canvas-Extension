@@ -7,6 +7,8 @@ import com.chatbot.model.CanvasAssignment;
 import com.chatbot.repository.AssignmentRepository;
 import com.chatbot.repository.CourseRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +23,8 @@ import java.util.List;
  */
 @Service
 public class AssignmentService {
+
+    private static final Logger log = LoggerFactory.getLogger(AssignmentService.class);
 
     private final AssignmentRepository assignmentRepository;
     private final CourseRepository courseRepository;
@@ -136,7 +140,7 @@ public class AssignmentService {
                 ZonedDateTime zonedDateTime = ZonedDateTime.parse(canvasAssignment.dueAt());
                 assignment.setDueAt(zonedDateTime.toLocalDateTime());
             } catch (Exception e) {
-                System.out.println("Failed to parse due date for assignment: " + canvasAssignment.name());
+                log.warn("Failed to parse due date for assignment: {}", canvasAssignment.name());
             }
         }
 
@@ -154,13 +158,12 @@ public class AssignmentService {
                 String rubricJson = objectMapper.writeValueAsString(canvasAssignment.rubric());
                 assignment.setRubricJson(rubricJson);
             } catch (Exception e) {
-                System.out.println("Failed to serialize rubric for assignment: " + canvasAssignment.name());
-                e.printStackTrace();
+                log.warn("Failed to serialize rubric for assignment: {}", canvasAssignment.name(), e);
             }
         }
 
         assignmentRepository.save(assignment);
-        System.out.println("Synced assignment: " + canvasAssignment.name());
+        log.debug("Synced assignment: {}", canvasAssignment.name());
     }
 
     /**

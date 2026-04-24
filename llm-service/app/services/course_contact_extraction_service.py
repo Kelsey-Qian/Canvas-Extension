@@ -43,8 +43,12 @@ class CourseContactExtractionService:
 
             course_label = anonymize_for_llm(request.courseName) or "Unknown course"
             joined_documents = "\n\n".join(document_sections)
+            try:
+                safe_course_id = str(int(request.canvasCourseId)) if request.canvasCourseId is not None else "unknown"
+            except (TypeError, ValueError):
+                safe_course_id = "unknown"
             user_prompt = (
-                f"Canvas course ID: {request.canvasCourseId or 'unknown'}\n"
+                f"Canvas course ID: {safe_course_id}\n"
                 f"Course name: {course_label}\n\n"
                 "Extract the primary teaching-team contacts and communication "
                 "policy from these documents.\n\n"
