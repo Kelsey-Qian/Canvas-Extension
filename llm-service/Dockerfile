@@ -15,6 +15,7 @@ COPY requirements.txt .
 # Install Python dependencies
 RUN python -m pip install --upgrade pip setuptools wheel && \
     python -m pip install --no-cache-dir --upgrade -r requirements.txt && \
+    python -m spacy download en_core_web_lg && \
     python -m pip check
 
 # Copy application code

@@ -18,26 +18,24 @@ if (window.top === window.self) {
     injectModalStyles();
     setTimeout(setupObserver, 100);
   });
+  window.addEventListener("message", handleChatUiRefreshMessage);
 }
 
 let canvasTodoInjected = false;
+let canvasTodoRefreshTimer = null;
+const CHAT_UI_REFRESH_MESSAGE_TYPE = "REFRESH_EXTENSION_UI";
 
 let currentWeekOffset = 0; // 0 = current week, 1 = next week, etc.
 let allAssignments = [];
 
 /**
- * Fetches Canvas todos and user tasks in parallel, merges them, injects sidebar
+ * Fetches Canvas todos and user tasks in parallel and merges them into one list.
  */
-async function loadCanvasTodo() {
-  if (canvasTodoInjected) return;
-
+async function fetchMergedAssignments() {
   const canvasToken = await getCanvasToken();
-  if (!canvasToken) return;
+  if (!canvasToken) return null;
 
-  // Fetch saved preferences (theme, sidebarCollapsed) so the sidebar is
-  // rendered in the state the user last left it in. Falls back to cached
-  // defaults when the backend is unavailable.
-  if (window.canvasExtPreferences) {
+  if (!canvasTodoInjected && window.canvasExtPreferences) {
     await window.canvasExtPreferences.getPreferences();
   }
 
@@ -64,7 +62,59 @@ async function loadCanvasTodo() {
     assignment.completed = persistedTask.completed;
   });
 
-  injectCustomSidebar([...canvasAssignments, ...customUserAssignments]);
+  return [...canvasAssignments, ...customUserAssignments];
+}
+
+/**
+ * Fetches the latest todo data and updates the injected sidebar in place.
+ */
+async function refreshCanvasTodo() {
+  const assignments = await fetchMergedAssignments();
+  if (!Array.isArray(assignments)) {
+    return;
+  }
+
+  if (!document.getElementById("custom-canvas-todo")) {
+    injectCustomSidebar(assignments);
+    return;
+  }
+
+  window.allAssignments = assignments;
+  if (typeof renderWeeklyView === "function") {
+    renderWeeklyView();
+  }
+}
+
+/**
+ * Fetches Canvas todos and user tasks in parallel, merges them, injects sidebar
+ */
+async function loadCanvasTodo() {
+  if (canvasTodoInjected) return;
+  await refreshCanvasTodo();
+}
+
+function scheduleCanvasTodoRefresh() {
+  if (canvasTodoRefreshTimer !== null) {
+    clearTimeout(canvasTodoRefreshTimer);
+  }
+
+  canvasTodoRefreshTimer = window.setTimeout(() => {
+    canvasTodoRefreshTimer = null;
+    void refreshCanvasTodo();
+  }, 150);
+}
+
+function handleChatUiRefreshMessage(event) {
+  if (!event?.data || event.data.type !== CHAT_UI_REFRESH_MESSAGE_TYPE) {
+    return;
+  }
+
+  const targets = Array.isArray(event.data.targets) ? event.data.targets : [];
+  if (targets.length > 0 && !targets.includes("todo")) {
+    return;
+  }
+
+  scheduleCanvasTodoRefresh();
 }
 
 /**

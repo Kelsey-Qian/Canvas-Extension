@@ -68,6 +68,8 @@ interface PageContextSnapshot {
   receivedAt: number;
 }
 
+type ExtensionRefreshTarget = 'todo' | 'reminder';
+
 function parseEmailDraft(content: string): ParsedEmailDraft | null {
   const match = content.match(EMAIL_DRAFT_PATTERN);
 
@@ -156,6 +158,22 @@ function parseCanvasCourseId(url: string | null | undefined): number | null {
   return Number.isNaN(parsedId) ? null : parsedId;
 }
 
+function requestExtensionUiRefresh(
+  targets: ExtensionRefreshTarget[] = ['todo', 'reminder']
+): void {
+  if (window.self === window.top || !window.parent) {
+    return;
+  }
+
+  window.parent.postMessage(
+    {
+      type: 'REFRESH_EXTENSION_UI',
+      targets,
+    },
+    '*'
+  );
+}
+
 function buildGmailComposeUrl(draft: EmailDraftComposer): string {
   const params = new URLSearchParams({
     view: 'cm',
@@ -176,7 +194,11 @@ function buildOutlookComposeUrl(draft: EmailDraftComposer): string {
     body: draft.body,
   });
 
-  return `https://outlook.office.com/mail/deeplink/compose?${params.toString()}`;
+  // Outlook compose links are more reliable when spaces stay percent-encoded
+  // instead of using the `+` form emitted by URLSearchParams.
+  const query = params.toString().replace(/\+/g, '%20');
+
+  return `https://outlook.office.com/mail/deeplink/compose?${query}`;
 }
 
 function getChromeRuntimeApi() {
@@ -638,6 +660,8 @@ export default function Chat() {
         .find((message) => message.role === 'assistant');
       const latestAssistantContent = latestAssistantMessage?.content || response.answer || '';
       const parsedLatestRecipient = parseEmailRecipient(latestAssistantContent);
+
+      requestExtensionUiRefresh();
 
       if (parsedLatestRecipient?.email) {
         setLastRecipientEmail(parsedLatestRecipient.email);

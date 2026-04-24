@@ -23,6 +23,9 @@ from app.prompts.email_prompt import (
 )
 from app.prompts.piazza_prompt import PIAZZA_DRAFT_GENERATION_PROMPT
 from app.request_context import request_context
+from app.services.page_context_policy import (
+    should_include_page_context_for_specialized_draft,
+)
 
 SPRING_BOOT_URL = os.getenv("SPRING_BOOT_URL", "http://localhost:8080")
 PAGE_CONTEXT_MAX_CHARS = 4000
@@ -140,7 +143,13 @@ class ChatService:
 
         citations = self._build_citations(thread_id, context_type, page_url, canvas_course_id)
 
-        with phi_session(), request_context(canvas_token):
+        with phi_session(), request_context(
+            canvas_token,
+            context_type=context_type,
+            page_url=page_url,
+            page_context=page_context,
+            canvas_course_id=canvas_course_id,
+        ):
             recent_thread_messages = self._get_recent_thread_messages(db, session.id)
             piazza_resolution = self._resolve_piazza_draft_request(
                 canvas_course_id=canvas_course_id,
@@ -173,10 +182,8 @@ class ChatService:
                     )
                 else:
                     anonymized_message = anonymize_for_llm(message) or message
-                    anonymized_page_context = anonymize_for_llm(page_context)
                     full_message = self._build_agent_message(
                         anonymized_message=anonymized_message,
-                        anonymized_page_context=anonymized_page_context,
                         context_type=context_type,
                         page_url=page_url,
                         canvas_course_id=canvas_course_id,
@@ -233,32 +240,75 @@ class ChatService:
         if self._is_piazza_draft_request(message):
             return DraftResolution()
 
-        if canvas_course_id is None:
-            return DraftResolution()
-
-        contact_info = self._fetch_course_contact_info(canvas_course_id)
-        if not contact_info:
-            return DraftResolution()
-
-        contacts = self._build_contact_candidates(contact_info)
-        if not contacts:
-            return DraftResolution()
+        course_clarification_turn = self._is_email_course_clarification_turn(
+            recent_thread_messages
+        )
+        effective_request = message
+        email_recent_thread_messages = list(recent_thread_messages)
+        if course_clarification_turn:
+            prior_request = self._find_recent_email_request(
+                recent_thread_messages, message
+            )
+            if not prior_request:
+                return DraftResolution()
+            effective_request = f"{prior_request}\n\nCourse selection: {message}"
+            if (
+                email_recent_thread_messages
+                and email_recent_thread_messages[-1]["role"] == "user"
+                and email_recent_thread_messages[-1]["content"] == message
+            ):
+                email_recent_thread_messages = email_recent_thread_messages[:-1]
 
         clarification_turn = self._is_recipient_clarification_turn(recent_thread_messages)
-        if not clarification_turn and not self._is_email_draft_request(
+        if not clarification_turn and not course_clarification_turn and not self._is_email_draft_request(
             message=message,
             recent_thread_messages=recent_thread_messages,
         ):
             return DraftResolution()
 
-        decision = self._select_email_recipient(
+        resolved_email_course = self._resolve_email_course(
+            canvas_course_id=canvas_course_id,
             message=message,
             recent_thread_messages=recent_thread_messages,
+        )
+        if resolved_email_course is None:
+            return DraftResolution(
+                direct_response=self._build_choose_email_course_response(message)
+            )
+
+        contact_info = self._fetch_course_contact_info(
+            resolved_email_course.canvas_course_id
+        )
+        if not contact_info:
+            return DraftResolution(
+                direct_response=(
+                    f"I couldn't load the stored contact info for "
+                    f"{resolved_email_course.course_name}."
+                )
+            )
+
+        contacts = self._build_contact_candidates(contact_info)
+        if not contacts:
+            return DraftResolution(
+                direct_response=(
+                    f"I couldn't find any stored instructor or TA contacts for "
+                    f"{resolved_email_course.course_name} yet."
+                )
+            )
+
+        decision = self._select_email_recipient(
+            message=effective_request,
+            recent_thread_messages=email_recent_thread_messages,
             contacts=contacts,
             clarification_turn=clarification_turn,
         )
         if decision is None:
-            return DraftResolution()
+            if len(contacts) == 1:
+                decision = RecipientSelection(selected_contact_id=contacts[0].contact_id)
+            else:
+                return DraftResolution(
+                    direct_response=self._build_choose_recipient_response(contacts)
+                )
 
         if decision.needs_clarification or not decision.selected_contact_id:
             return DraftResolution(
@@ -284,8 +334,8 @@ class ChatService:
             )
 
         draft = self._generate_email_draft(
-            message=message,
-            recent_thread_messages=recent_thread_messages,
+            message=effective_request,
+            recent_thread_messages=email_recent_thread_messages,
             contact_info=contact_info,
             contact=selected_contact,
             context_type=context_type,
@@ -305,6 +355,52 @@ class ChatService:
                 return response.json()
         except Exception:
             return None
+
+    def _resolve_email_course(
+        self,
+        canvas_course_id: int | None,
+        message: str,
+        recent_thread_messages: list[dict[str, str]],
+    ) -> ResolvedCourse | None:
+        if canvas_course_id is not None:
+            courses = self._fetch_available_courses()
+            matched_course = self._find_course_by_canvas_id(courses, canvas_course_id)
+            if matched_course is None:
+                refreshed_courses = self._fetch_available_courses(force_sync=True)
+                matched_course = self._find_course_by_canvas_id(
+                    refreshed_courses, canvas_course_id
+                )
+            if matched_course is not None:
+                return self._course_from_payload(matched_course)
+
+        recent_context = list(recent_thread_messages)
+        if (
+            recent_context
+            and recent_context[-1]["role"] == "user"
+            and recent_context[-1]["content"] == message
+        ):
+            recent_context = recent_context[:-1]
+
+        candidate_hints = [message]
+        candidate_hints.extend(
+            item["content"]
+            for item in reversed(recent_context)
+            if item.get("content")
+        )
+
+        courses = self._fetch_available_courses()
+        for hint in candidate_hints:
+            matched_course = self._match_course_from_message(hint, courses)
+            if matched_course is not None:
+                return self._course_from_payload(matched_course)
+
+        refreshed_courses = self._fetch_available_courses(force_sync=True)
+        for hint in candidate_hints:
+            matched_course = self._match_course_from_message(hint, refreshed_courses)
+            if matched_course is not None:
+                return self._course_from_payload(matched_course)
+
+        return None
 
     def _resolve_piazza_draft_request(
         self,
@@ -655,6 +751,25 @@ class ChatService:
             in previous_content
         )
 
+    def _is_email_course_clarification_turn(
+        self,
+        recent_thread_messages: list[dict[str, str]],
+    ) -> bool:
+        if len(recent_thread_messages) < 2:
+            return False
+
+        previous_message = recent_thread_messages[-2]
+        if previous_message["role"] != "assistant":
+            return False
+
+        previous_content = previous_message["content"] or ""
+        return previous_content.startswith(
+            "Which course should I draft this email for?"
+        ) or (
+            "\uc5b4\ub290 \uacfc\ubaa9\uc758" in previous_content
+            and "\uc774\uba54\uc77c" in previous_content
+        )
+
     def _find_recent_piazza_request(
         self,
         recent_thread_messages: list[dict[str, str]],
@@ -673,6 +788,43 @@ class ChatService:
                 item["content"]
             ):
                 return item["content"]
+
+        return None
+
+    def _find_recent_email_request(
+        self,
+        recent_thread_messages: list[dict[str, str]],
+        current_message: str,
+    ) -> str | None:
+        recent_context = list(recent_thread_messages)
+        if (
+            recent_context
+            and recent_context[-1]["role"] == "user"
+            and recent_context[-1]["content"] == current_message
+        ):
+            recent_context = recent_context[:-1]
+
+        for item in reversed(recent_context):
+            if item["role"] != "user":
+                continue
+
+            content = item["content"] or ""
+            normalized_content = self._normalize_match_text(content)
+            raw_content = content.casefold()
+            if any(
+                marker in normalized_content
+                for marker in ("email", "draft", "write", "compose", "send", "reply")
+            ) or any(
+                marker in raw_content
+                for marker in (
+                    "\uc774\uba54\uc77c",
+                    "\uba54\uc77c",
+                    "\uc791\uc131",
+                    "\ubcf4\ub0b4",
+                    "\ub2f5\uc7a5",
+                )
+            ):
+                return content
 
         return None
 
@@ -710,6 +862,40 @@ class ChatService:
             )
 
         return "Which course should I post this Piazza draft to?\n\n" + "\n".join(
+            course_lines
+        )
+
+    def _build_choose_email_course_response(self, message: str) -> str:
+        courses = self._fetch_available_courses()
+        prefers_korean = self._message_prefers_korean(message)
+        course_lines = []
+        for course in courses[:8]:
+            course_name = course.get("name") or f"Canvas course {course.get('canvasCourseId')}"
+            course_code = course.get("courseCode")
+            if course_code and course_code not in course_name:
+                course_name = f"{course_name} ({course_code})"
+            course_lines.append(f"- {course_name}")
+
+        if prefers_korean:
+            if not course_lines:
+                return (
+                    "\uc5b4\ub290 \uacfc\ubaa9\uc758 \uc774\uba54\uc77c\uc744 "
+                    "\uc791\uc131\ud560\uae4c\uc694?\n\n"
+                    "\uc544\uc9c1 \ub3d9\uae30\ud654\ub41c Canvas \uacfc\ubaa9\uc744 "
+                    "\ubd88\ub7ec\uc624\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4."
+                )
+            return (
+                "\uc5b4\ub290 \uacfc\ubaa9\uc758 \uc774\uba54\uc77c\uc744 "
+                "\uc791\uc131\ud560\uae4c\uc694?\n\n" + "\n".join(course_lines)
+            )
+
+        if not course_lines:
+            return (
+                "Which course should I draft this email for?\n\n"
+                "I could not load your synced Canvas courses yet."
+            )
+
+        return "Which course should I draft this email for?\n\n" + "\n".join(
             course_lines
         )
 
@@ -962,7 +1148,7 @@ class ChatService:
             recent_context = recent_context[:-1]
 
         page_excerpt = None
-        if page_context:
+        if page_context and should_include_page_context_for_specialized_draft(message):
             page_excerpt = page_context[:PAGE_CONTEXT_MAX_CHARS]
 
         payload = {
@@ -1018,7 +1204,12 @@ class ChatService:
         if recent_context and recent_context[-1]["role"] == "user" and recent_context[-1]["content"] == message:
             recent_context = recent_context[:-1]
 
-        page_excerpt = page_context[:PAGE_CONTEXT_MAX_CHARS] if page_context else None
+        page_excerpt = (
+            page_context[:PAGE_CONTEXT_MAX_CHARS]
+            if page_context
+            and should_include_page_context_for_specialized_draft(message)
+            else None
+        )
         requested_output_language = self._infer_requested_output_language(message)
         topic_request = self._extract_piazza_topic_request(message)
         payload = {
@@ -1078,13 +1269,12 @@ class ChatService:
     def _build_agent_message(
         self,
         anonymized_message: str,
-        anonymized_page_context: str | None,
         context_type: str | None,
         page_url: str | None,
         canvas_course_id: int | None,
     ) -> str:
         full_message = anonymized_message
-        if context_type or page_url or canvas_course_id or anonymized_page_context:
+        if context_type or page_url or canvas_course_id:
             context_parts = []
             if context_type:
                 context_parts.append(f"Context: {context_type}")
@@ -1095,11 +1285,6 @@ class ChatService:
 
             context_info = " | ".join(context_parts)
             full_message = f"[{context_info}]\n\n{anonymized_message}"
-
-            if anonymized_page_context:
-                full_message += (
-                    f"\n\n---\nCurrent Page Content:\n{anonymized_page_context}\n---"
-                )
 
         return full_message
 

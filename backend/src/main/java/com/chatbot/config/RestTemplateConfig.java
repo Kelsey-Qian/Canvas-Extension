@@ -11,7 +11,7 @@ import java.time.Duration;
 public class RestTemplateConfig {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
-    private static final Duration READ_TIMEOUT = Duration.ofSeconds(15);
+    private static final Duration READ_TIMEOUT = Duration.ofSeconds(300);
 
     @Bean
     public RestTemplateCustomizer restTemplateTimeoutCustomizer() {

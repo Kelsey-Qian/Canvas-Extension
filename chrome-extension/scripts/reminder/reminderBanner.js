@@ -38,6 +38,7 @@
    * when the backend is slow to respond or temporarily unavailable.
    */
   const REQUEST_TIMEOUT_MS = 8000;
+  const CHAT_UI_REFRESH_MESSAGE_TYPE = "REFRESH_EXTENSION_UI";
   const IMMEDIATE_REMINDER_OFFSET_MINUTES = -1;
   const REMINDER_SETTINGS_STORAGE_KEYS = {
     mode: "ylim76ReminderMode",
@@ -66,6 +67,7 @@
    * @type {number|null}
    */
   let pollingTimer = null;
+  let chatRefreshTimer = null;
   let onboardingObserver = null;
 
   // ---------------------------------------------------------------------------
@@ -1062,6 +1064,30 @@
     }
   }
 
+  function scheduleReminderBannerRefresh() {
+    if (chatRefreshTimer !== null) {
+      clearTimeout(chatRefreshTimer);
+    }
+
+    chatRefreshTimer = window.setTimeout(() => {
+      chatRefreshTimer = null;
+      void loadReminderBanner();
+    }, 150);
+  }
+
+  function handleChatUiRefreshMessage(event) {
+    if (!event?.data || event.data.type !== CHAT_UI_REFRESH_MESSAGE_TYPE) {
+      return;
+    }
+
+    const targets = Array.isArray(event.data.targets) ? event.data.targets : [];
+    if (targets.length > 0 && !targets.includes("reminder")) {
+      return;
+    }
+
+    scheduleReminderBannerRefresh();
+  }
+
   // ---------------------------------------------------------------------------
   // Visibility-aware lifecycle
   // ---------------------------------------------------------------------------
@@ -1080,6 +1106,7 @@
       startPolling();
     }
   });
+  window.addEventListener("message", handleChatUiRefreshMessage);
 
   // Start the initial load and polling loop once the DOM is ready.
   // Using { once: true } ensures the listener is automatically removed after

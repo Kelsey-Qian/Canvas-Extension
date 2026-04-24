@@ -9,6 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 
 import java.time.LocalDateTime;
 
@@ -17,7 +18,13 @@ import java.time.LocalDateTime;
  * This entity maps to the course_document table.
  */
 @Entity
-@Table(name = "course_document")
+@Table(
+    name = "course_document",
+    uniqueConstraints = @UniqueConstraint(
+        name = "uk_course_document_source",
+        columnNames = {"course_id", "source_type", "source_identifier"}
+    )
+)
 public class CourseDocument extends BaseTimeEntity {
 
     @Id
@@ -31,7 +38,7 @@ public class CourseDocument extends BaseTimeEntity {
     @Column(name = "source_type", nullable = false, length = 50)
     private String sourceType;
 
-    @Column(name = "source_identifier", length = 255)
+    @Column(name = "source_identifier", nullable = false, length = 255)
     private String sourceIdentifier;
 
     @Column(name = "title", nullable = false, length = 255)

@@ -13,6 +13,8 @@ import com.chatbot.entity.Course;
 import com.chatbot.repository.ChatMessageRepository;
 import com.chatbot.repository.ChatSessionRepository;
 import com.chatbot.repository.CourseRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.http.HttpEntity;
@@ -24,6 +26,7 @@ import org.springframework.web.client.RestTemplate;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Proxy service that forwards chat requests to the LLM service.
@@ -31,6 +34,7 @@ import java.util.Map;
  */
 @Service
 public class ChatService {
+    private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     private final ChatSessionRepository chatSessionRepository;
     private final ChatMessageRepository chatMessageRepository;
@@ -81,6 +85,7 @@ public class ChatService {
         AppUser user = currentUserService.getDefaultUser();
         Long canvasCourseId = request.courseId();
         Long localCourseId = resolveLocalCourseId(canvasCourseId);
+        Map<String, Object> response;
 
         try {
             HttpHeaders headers = new HttpHeaders();
@@ -104,36 +109,40 @@ public class ChatService {
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(llmRequest, headers);
 
             @SuppressWarnings("unchecked")
-            Map<String, Object> response = restTemplate.postForObject(
+            Map<String, Object> llmResponse = restTemplate.postForObject(
                     llmServiceUrl + "/chat",
                     entity,
                     Map.class
             );
-
-            if (response != null) {
-                String threadId = String.valueOf(response.get("threadId"));
-                String answer = String.valueOf(response.getOrDefault("answer", "No response generated."));
-                @SuppressWarnings("unchecked")
-                List<String> citations = (List<String>) response.getOrDefault("citations", List.of());
-
-                // Fetch full conversation history from database
-                Long sessionId = Long.parseLong(threadId);
-                List<ChatTranscriptMessage> messages = chatMessageRepository
-                        .findBySessionIdOrderByCreatedAtAsc(sessionId)
-                        .stream()
-                        .map(this::toTranscript)
-                        .toList();
-
-                return new ChatReplyResponse(sessionId, answer, citations, messages);
-            }
+            response = llmResponse;
         } catch (Exception e) {
-            // Fallback response if LLM service is unavailable
+            log.error(
+                    "Failed to call LLM service. requestThreadId={}, canvasCourseId={}, "
+                            + "localCourseId={}",
+                    request.threadId(),
+                    canvasCourseId,
+                    localCourseId,
+                    e
+            );
             return new ChatReplyResponse(
                     null,
                     "LLM service is currently unavailable. Please try again later.",
-                    List.of("Error: " + e.getMessage()),
+                    List.of("Error: " + buildSafeErrorMessage(e)),
                     List.of()
             );
+        }
+
+        if (response != null) {
+            String answer = readAnswer(response);
+            List<String> citations = readCitations(response);
+            Long sessionId = readSessionId(response, request.threadId());
+
+            if (sessionId == null) {
+                log.error("LLM response did not contain a usable threadId: {}", response);
+                return new ChatReplyResponse(null, answer, citations, List.of());
+            }
+
+            return new ChatReplyResponse(sessionId, answer, citations, loadTranscript(sessionId));
         }
 
         return new ChatReplyResponse(
@@ -171,12 +180,96 @@ public class ChatService {
                     ? response
                     : new PiazzaFolderSelectionResponse(null, null, false);
         } catch (Exception e) {
+            log.error("Failed to call LLM service for Piazza folder selection", e);
             return new PiazzaFolderSelectionResponse(
                     null,
                     "Folder selection service is currently unavailable.",
                     false
             );
         }
+    }
+
+    private Long readSessionId(Map<String, Object> response, String fallbackThreadId) {
+        String resolvedThreadId = normalizeThreadId(response.get("threadId"));
+        if (resolvedThreadId == null) {
+            resolvedThreadId = normalizeThreadId(fallbackThreadId);
+            if (resolvedThreadId != null) {
+                log.warn(
+                        "LLM response omitted threadId. Falling back to request threadId={}",
+                        resolvedThreadId
+                );
+            }
+        }
+
+        if (resolvedThreadId == null) {
+            return null;
+        }
+
+        try {
+            return Long.parseLong(resolvedThreadId);
+        } catch (NumberFormatException e) {
+            log.error("Invalid threadId '{}' returned from LLM service", resolvedThreadId, e);
+            return null;
+        }
+    }
+
+    private String normalizeThreadId(Object rawThreadId) {
+        if (rawThreadId == null) {
+            return null;
+        }
+
+        String normalizedThreadId = String.valueOf(rawThreadId).trim();
+        if (normalizedThreadId.isBlank() || "null".equalsIgnoreCase(normalizedThreadId)) {
+            return null;
+        }
+
+        return normalizedThreadId;
+    }
+
+    private String readAnswer(Map<String, Object> response) {
+        Object rawAnswer = response.get("answer");
+        if (rawAnswer == null) {
+            return "No response generated.";
+        }
+
+        String answer = String.valueOf(rawAnswer);
+        return answer.isBlank() ? "No response generated." : answer;
+    }
+
+    private List<String> readCitations(Map<String, Object> response) {
+        Object rawCitations = response.get("citations");
+        if (rawCitations instanceof List<?> citationList) {
+            return citationList.stream()
+                    .filter(Objects::nonNull)
+                    .map(String::valueOf)
+                    .toList();
+        }
+
+        if (rawCitations instanceof String citation && !citation.isBlank()) {
+            return List.of(citation);
+        }
+
+        return List.of();
+    }
+
+    private List<ChatTranscriptMessage> loadTranscript(Long sessionId) {
+        try {
+            return chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(sessionId)
+                    .stream()
+                    .map(this::toTranscript)
+                    .toList();
+        } catch (Exception e) {
+            log.warn("Failed to load transcript for chat session {}", sessionId, e);
+            return List.of();
+        }
+    }
+
+    private String buildSafeErrorMessage(Exception exception) {
+        String message = exception.getMessage();
+        if (message == null || message.isBlank()) {
+            return exception.getClass().getSimpleName();
+        }
+        return message;
     }
 
     private Long resolveLocalCourseId(Long canvasCourseId) {
@@ -214,7 +307,7 @@ public class ChatService {
                 message.getId(),
                 message.getRoleType(),
                 message.getContent(),
-                message.getCreatedAt().toString()
+                message.getCreatedAt() == null ? null : message.getCreatedAt().toString()
         );
     }
 }
