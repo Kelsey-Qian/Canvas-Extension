@@ -155,7 +155,12 @@
       return "No due date";
     }
 
-    const parsed = new Date(value);
+    // Backend serializes LocalDateTime as a naive UTC wall-clock string.
+    // Force UTC interpretation so toLocaleString renders the user's local zone.
+    const normalized = typeof value === "string" && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(value)
+      ? `${value}Z`
+      : value;
+    const parsed = new Date(normalized);
     if (Number.isNaN(parsed.getTime())) {
       return value;
     }
@@ -1025,7 +1030,12 @@
         return false;
       }
 
-      const dueDate = new Date(reminder.dueAt);
+      // Reinterpret naive backend timestamps as UTC, same as formatDateTime.
+      const rawDue = reminder.dueAt;
+      const normalizedDue = typeof rawDue === "string" && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(rawDue)
+        ? `${rawDue}Z`
+        : rawDue;
+      const dueDate = new Date(normalizedDue);
       return !Number.isNaN(dueDate.getTime()) && dueDate <= cutoff;
     });
   }

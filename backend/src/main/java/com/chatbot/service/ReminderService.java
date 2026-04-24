@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -79,7 +80,7 @@ public class ReminderService {
 
         List<ReminderResponse> active = reminderDeliveryRepository
                 .findByReminderRuleUserIdAndReminderRuleChannelAndScheduledForLessThanEqualAndSentAtIsNullOrderByScheduledForAsc(
-                        user.getId(), POPUP_CHANNEL, LocalDateTime.now()
+                        user.getId(), POPUP_CHANNEL, LocalDateTime.now(ZoneOffset.UTC)
                 )
                 .stream()
                 .map(this::toResponse)
@@ -120,7 +121,7 @@ public class ReminderService {
                 });
 
         delivery.setStatus("dismissed");
-        delivery.setSentAt(LocalDateTime.now());
+        delivery.setSentAt(LocalDateTime.now(ZoneOffset.UTC));
         ReminderDelivery saved = reminderDeliveryRepository.save(delivery);
 
         log.info("Reminder delivery {} dismissed for user {}", deliveryId, user.getId());
@@ -223,7 +224,7 @@ public class ReminderService {
      */
     private LocalDateTime calculateScheduledFor(ReminderRule rule, TodoItem todoItem) {
         if (rule.getOffsetMinutes() == IMMEDIATE_REMINDER_OFFSET_MINUTES) {
-            return LocalDateTime.now();
+            return LocalDateTime.now(ZoneOffset.UTC);
         }
         LocalDateTime dueAt = todoItem.getDueAt();
         if (dueAt == null) {
