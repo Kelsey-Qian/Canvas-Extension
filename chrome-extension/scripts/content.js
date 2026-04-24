@@ -139,7 +139,6 @@ async function maybeShowOnboarding() {
 }
 
 window.addEventListener("load", async () => {
-  injectTopBanner();
   await maybeShowOnboarding();
 });
 
