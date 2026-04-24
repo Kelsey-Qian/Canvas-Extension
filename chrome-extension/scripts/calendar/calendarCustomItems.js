@@ -2,7 +2,9 @@
 
 const createTaskElement = (task) => {
     const isCompleted = task.status === 'completed';
-    const dueDate = task.due_date ? new Date(task.due_date) : null;
+
+    // ensuring the date string is always treated as utc before converting to local display
+    const dueDate = task.due_date ? new Date(task.due_date.endsWith('Z') ? task.due_date : task.due_date + 'Z') : null;
 
     // creating the main anchor for our custom task event
     const anchor = document.createElement('a');
@@ -30,7 +32,9 @@ const createTaskElement = (task) => {
         const hours = dueDate.getHours();
         const minutes = dueDate.getMinutes();
         if (hours !== 0 || minutes !== 0) {
-            const timeStr = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+            const period = hours >= 12 ? 'p' : 'a';
+            const twelveHour = hours % 12 || 12;
+            const timeStr = `${twelveHour}:${String(minutes).padStart(2, '0')}${period}`;
             timeSpan.dataset.start = timeStr;
             timeSpan.textContent = timeStr;
         }
@@ -81,8 +85,8 @@ const injectElementToCalendar = async () => {
     tasks.forEach(task => {
         if (!task.due_date) return;
 
-        // using local date components to avoid utc conversion shifting the date
-        const d = new Date(task.due_date);
+        // ensuring the date string is always treated as utc before converting to local display
+        const d = new Date(task.due_date.endsWith('Z') ? task.due_date : task.due_date + 'Z');
         const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
         // looking for the specific date cell in the calendar grid
