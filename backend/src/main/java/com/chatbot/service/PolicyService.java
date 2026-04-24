@@ -11,6 +11,8 @@ import com.chatbot.model.CanvasSyllabus;
 import com.chatbot.model.CanvasTeacher;
 import com.chatbot.repository.CourseDocumentRepository;
 import com.chatbot.repository.CourseRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
@@ -31,6 +33,7 @@ import java.util.regex.Pattern;
  */
 @Service
 public class PolicyService {
+    private static final Logger log = LoggerFactory.getLogger(PolicyService.class);
     private static final String MULTI_CONTACT_SEPARATOR = "\n";
     private static final String MISSING_CONTACT_VALUE = "__NULL_CONTACT__";
 
@@ -249,7 +252,7 @@ public class PolicyService {
     private void syncSyllabus(Course course, Long canvasCourseId) {
         CanvasSyllabus syllabus = canvasService.getCourseSyllabus(canvasCourseId);
         if (syllabus == null || syllabus.syllabusBody() == null || syllabus.syllabusBody().isEmpty()) {
-            System.out.println("No syllabus found for course: " + canvasCourseId);
+            log.debug("No syllabus found for course: {}", canvasCourseId);
             return;
         }
 
@@ -274,7 +277,7 @@ public class PolicyService {
     private void syncFrontPage(Course course, Long canvasCourseId) {
         CanvasPage page = canvasService.getCourseFrontPage(canvasCourseId);
         if (page == null || page.body() == null || page.body().isEmpty()) {
-            System.out.println("No front page found for course: " + canvasCourseId);
+            log.debug("No front page found for course: {}", canvasCourseId);
             return;
         }
 
@@ -293,7 +296,7 @@ public class PolicyService {
         document.setLastSynced(LocalDateTime.now());
 
         courseDocumentRepository.save(document);
-        System.out.println("Synced front page: " + document.getTitle());
+        log.debug("Synced front page: {}", document.getTitle());
 
         syncLinkedRelevantPages(course, canvasCourseId, page.body());
     }
@@ -356,7 +359,7 @@ public class PolicyService {
      */
     private void syncPolicyPage(Course course, Long canvasCourseId, CanvasModuleItem item) {
         if (item.pageUrl() == null) {
-            System.out.println("No page URL for item: " + item.title());
+            log.debug("No page URL for item: {}", item.title());
             return;
         }
 
@@ -370,7 +373,7 @@ public class PolicyService {
 
         CanvasPage page = canvasService.getCoursePage(canvasCourseId, pageUrl);
         if (page == null || page.body() == null || page.body().isEmpty()) {
-            System.out.println("No content found for page: " + pageUrl);
+            log.debug("No content found for page: {}", pageUrl);
             return;
         }
 
@@ -388,7 +391,7 @@ public class PolicyService {
         document.setLastSynced(LocalDateTime.now());
 
         courseDocumentRepository.save(document);
-        System.out.println("Synced " + sourceType + ": " + page.title());
+        log.debug("Synced {}: {}", sourceType, page.title());
     }
 
     private void syncInstructorRoster(Course course, Long canvasCourseId) {

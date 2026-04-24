@@ -147,7 +147,11 @@ async function maybeShowOnboarding() {
       window.location.reload();
     } catch (error) {
       console.log("Onboarding save failed.", error);
-      status.textContent = "Could not save setup. Please try again.";
+      const httpMatch = error && error.message
+        ? String(error.message).match(/HTTP\s+(\d{3})/i)
+        : null;
+      const detail = httpMatch ? ` (HTTP ${httpMatch[1]})` : "";
+      status.textContent = `Could not save setup. Please try again.${detail}`;
       submit.disabled = false;
       submit.textContent = "Get Started";
     }

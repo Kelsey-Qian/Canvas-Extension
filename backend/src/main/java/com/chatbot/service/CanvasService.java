@@ -8,6 +8,8 @@ import com.chatbot.model.CanvasPage;
 import com.chatbot.model.CanvasPageSummary;
 import com.chatbot.model.CanvasSyllabus;
 import com.chatbot.model.CanvasTeacher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.core.ParameterizedTypeReference;
@@ -25,6 +27,8 @@ import java.util.stream.Collectors;
 @Service
 public class CanvasService {
 
+    private static final Logger log = LoggerFactory.getLogger(CanvasService.class);
+
     private final RestTemplate restTemplate;
 
     // Pulling the API and Token from application.properties
@@ -41,7 +45,7 @@ public class CanvasService {
 
     public List<CanvasCourse> getActiveCourses() {
         if ("ASKTAFORTOKEN".equals(token)) {
-            System.out.println("Using mock Canvas data because the real token is missing.");
+            log.debug("Using mock Canvas data because the real token is missing.");
             return List.of(
                     new CanvasCourse(1001L, "Software Engineering", "COMP SCI 506"),
                     new CanvasCourse(1002L, "Introduction to Algorithms", "COMP SCI 577"),
@@ -49,7 +53,7 @@ public class CanvasService {
             );
         }
 
-        System.out.println("Attempting to fetch courses from Canvas API...");
+        log.debug("Attempting to fetch courses from Canvas API...");
 
         // Link to user's courses
         String url = baseUrl + "/courses?enrollment_state=active";
@@ -78,8 +82,7 @@ public class CanvasService {
             }
         } catch (Exception e) {
             // Error for invalid token
-            System.out.println("Failed to fetch from Canvas: " + e.getMessage());
-            e.printStackTrace();
+            log.warn("Failed to fetch from Canvas", e);
         }
 
         // Returns empty list if user has no classes
@@ -94,7 +97,7 @@ public class CanvasService {
     public CanvasSyllabus getCourseSyllabus(Long courseId) {
         // Mock data for development
         if ("ASKTAFORTOKEN".equals(token)) {
-            System.out.println("Using mock syllabus data because the real token is missing.");
+            log.debug("Using mock syllabus data because the real token is missing.");
             return new CanvasSyllabus(
                 courseId,
                 "Mock Course",
@@ -119,7 +122,7 @@ public class CanvasService {
 
             return response.getBody();
         } catch (Exception e) {
-            System.out.println("Failed to fetch syllabus from Canvas: " + e.getMessage());
+            log.warn("Failed to fetch syllabus from Canvas", e);
             return null;
         }
     }
@@ -132,7 +135,7 @@ public class CanvasService {
     public List<CanvasModule> getCourseModules(Long courseId) {
         // Mock data for development
         if ("ASKTAFORTOKEN".equals(token)) {
-            System.out.println("Using mock module data because the real token is missing.");
+            log.debug("Using mock module data because the real token is missing.");
             return List.of(
                 new CanvasModule(
                     1L,
@@ -165,7 +168,7 @@ public class CanvasService {
 
             return response.getBody() != null ? response.getBody() : List.of();
         } catch (Exception e) {
-            System.out.println("Failed to fetch modules from Canvas: " + e.getMessage());
+            log.warn("Failed to fetch modules from Canvas", e);
             return List.of();
         }
     }
@@ -179,7 +182,7 @@ public class CanvasService {
     public List<CanvasModuleItem> getModuleItems(Long courseId, Long moduleId) {
         // Mock data for development
         if ("ASKTAFORTOKEN".equals(token)) {
-            System.out.println("Using mock module item data because the real token is missing.");
+            log.debug("Using mock module item data because the real token is missing.");
             return List.of();
         }
 
@@ -199,7 +202,7 @@ public class CanvasService {
 
             return response.getBody() != null ? response.getBody() : List.of();
         } catch (Exception e) {
-            System.out.println("Failed to fetch module items from Canvas: " + e.getMessage());
+            log.warn("Failed to fetch module items from Canvas", e);
             return List.of();
         }
     }
@@ -213,7 +216,7 @@ public class CanvasService {
     public CanvasPage getCoursePage(Long courseId, String pageUrl) {
         // Mock data for development
         if ("ASKTAFORTOKEN".equals(token)) {
-            System.out.println("Using mock page data because the real token is missing.");
+            log.debug("Using mock page data because the real token is missing.");
             return new CanvasPage(
                 1L,
                 pageUrl,
@@ -242,7 +245,7 @@ public class CanvasService {
 
             return response.getBody();
         } catch (Exception e) {
-            System.out.println("Failed to fetch page from Canvas: " + e.getMessage());
+            log.warn("Failed to fetch page from Canvas", e);
             return null;
         }
     }
@@ -257,7 +260,7 @@ public class CanvasService {
      */
     public List<CanvasPageSummary> getCoursePages(Long courseId) {
         if ("ASKTAFORTOKEN".equals(token)) {
-            System.out.println("Using mock page index data because the real token is missing.");
+            log.debug("Using mock page index data because the real token is missing.");
             return List.of(
                     new CanvasPageSummary(1L, "course-syllabus", "Course Syllabus", true, null),
                     new CanvasPageSummary(2L, "contacts", "Contacts", true, null)
@@ -280,7 +283,7 @@ public class CanvasService {
 
             return response.getBody() != null ? response.getBody() : List.of();
         } catch (Exception e) {
-            System.out.println("Failed to fetch course pages from Canvas: " + e.getMessage());
+            log.warn("Failed to fetch course pages from Canvas", e);
             return List.of();
         }
     }
@@ -292,7 +295,7 @@ public class CanvasService {
      */
     public CanvasPage getCourseFrontPage(Long courseId) {
         if ("ASKTAFORTOKEN".equals(token)) {
-            System.out.println("Using mock front page data because the real token is missing.");
+            log.debug("Using mock front page data because the real token is missing.");
             return new CanvasPage(
                     1L,
                     "front-page",
@@ -321,7 +324,7 @@ public class CanvasService {
 
             return response.getBody();
         } catch (Exception e) {
-            System.out.println("Failed to fetch front page from Canvas: " + e.getMessage());
+            log.warn("Failed to fetch front page from Canvas", e);
             return null;
         }
     }
@@ -333,7 +336,7 @@ public class CanvasService {
      */
     public List<CanvasTeacher> getCourseTeachers(Long courseId) {
         if ("ASKTAFORTOKEN".equals(token)) {
-            System.out.println("Using mock teacher data because the real token is missing.");
+            log.debug("Using mock teacher data because the real token is missing.");
             return List.of(new CanvasTeacher(1L, "Jane Doe", "Jane", "Doe, Jane"));
         }
 
@@ -353,7 +356,7 @@ public class CanvasService {
 
             return response.getBody() != null ? response.getBody() : List.of();
         } catch (Exception e) {
-            System.out.println("Failed to fetch teachers from Canvas: " + e.getMessage());
+            log.warn("Failed to fetch teachers from Canvas", e);
             return List.of();
         }
     }
@@ -366,7 +369,7 @@ public class CanvasService {
     public List<CanvasAssignment> getAssignments(Long courseId) {
         // Mock data for development
         if ("ASKTAFORTOKEN".equals(token)) {
-            System.out.println("Using mock assignment data because the real token is missing.");
+            log.debug("Using mock assignment data because the real token is missing.");
             return List.of(
                 new CanvasAssignment(
                     1L,
@@ -411,8 +414,7 @@ public class CanvasService {
 
             return response.getBody() != null ? response.getBody() : List.of();
         } catch (Exception e) {
-            System.out.println("Failed to fetch assignments from Canvas: " + e.getMessage());
-            e.printStackTrace();
+            log.warn("Failed to fetch assignments from Canvas", e);
             return List.of();
         }
     }
