@@ -39,26 +39,6 @@ async function saveReminderInterval(offsetMinutes, token) {
   }
 }
 
-function injectTopBanner() {
-  const header = document.getElementById("dashboard_header_container");
-  if (!header) {
-    console.log("Dashboard header not found");
-    return;
-  }
-
-  const banner = document.createElement("div");
-  banner.id = "canvas-extension-banner";
-  banner.textContent = "Canvas Extension Active";
-  banner.style.backgroundColor = "#007BFF";
-  banner.style.color = "white";
-  banner.style.padding = "8px 15px";
-  banner.style.fontWeight = "bold";
-  banner.style.borderRadius = "4px";
-  banner.style.marginBottom = "8px";
-  banner.style.textAlign = "center";
-  header.appendChild(banner);
-}
-
 function createOnboardingModal() {
   const overlay = document.createElement("div");
   overlay.id = "canvas-extension-onboarding-overlay";
