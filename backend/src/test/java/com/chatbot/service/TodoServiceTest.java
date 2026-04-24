@@ -1,5 +1,6 @@
 package com.chatbot.service;
 
+import com.chatbot.dto.CanvasTaskStatusRequest;
 import com.chatbot.dto.TodoRequest;
 import com.chatbot.dto.TodoResponse;
 import com.chatbot.entity.AppUser;
@@ -20,10 +21,13 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -253,6 +257,60 @@ class TodoServiceTest {
     }
 
     /**
+     * Checks that createTodo creates or reuses a synthetic course row when only courseName is provided.
+     */
+    @Test
+    void createTodoResolvesManualCourseNameToSyntheticCourse() {
+        AppUser user = buildUser(24L, "student@example.com");
+        TodoRequest request = new TodoRequest("Review lecture", null, null, "CS 506", null, null, false);
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(courseRepository.findByCanvasCourseId(anyLong())).thenReturn(Optional.empty());
+        when(courseRepository.save(any(Course.class))).thenAnswer(invocation -> {
+            Course savedCourse = invocation.getArgument(0);
+            ReflectionTestUtils.setField(savedCourse, "id", 91L);
+            return savedCourse;
+        });
+        when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ArgumentCaptor<TodoItem> todoCaptor = ArgumentCaptor.forClass(TodoItem.class);
+        todoService.createTodo(request);
+        verify(todoItemRepository).save(todoCaptor.capture());
+
+        Course linkedCourse = todoCaptor.getValue().getCourse();
+        assertNotNull(linkedCourse);
+        assertEquals("CS 506", linkedCourse.getCourseName());
+        assertEquals("CS 506", linkedCourse.getCourseCode());
+        assertTrue(linkedCourse.getCanvasCourseId() < 0);
+    }
+
+    /**
+     * Checks that createTodo accepts ISO-8601 values with timezone offsets.
+     */
+    @Test
+    void createTodoParsesOffsetDueAtString() {
+        AppUser user = buildUser(25L, "student@example.com");
+        TodoRequest request = new TodoRequest(
+                "Submit project",
+                null,
+                null,
+                null,
+                null,
+                "2026-05-01T23:59:00-05:00",
+                false
+        );
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ArgumentCaptor<TodoItem> captor = ArgumentCaptor.forClass(TodoItem.class);
+        todoService.createTodo(request);
+        verify(todoItemRepository).save(captor.capture());
+
+        assertEquals(LocalDateTime.of(2026, 5, 1, 23, 59), captor.getValue().getDueAt());
+    }
+
+    /**
      * Checks that updateTodo updates editable fields for custom tasks.
      */
     @Test
@@ -400,6 +458,142 @@ class TodoServiceTest {
         );
 
         assertEquals("Todo not found", exception.getMessage());
+    }
+
+    /**
+     * Checks that Canvas task completion creates a Canvas-backed todo when one does not exist yet.
+     */
+    @Test
+    void upsertCanvasTaskStatusCreatesCanvasBackedTodoWhenMissing() {
+        AppUser user = buildUser(34L, "student@example.com");
+        CanvasTaskStatusRequest request = new CanvasTaskStatusRequest(
+                "Week 5 discussion",
+                "CS 506",
+                "2026-05-03T09:00:00Z",
+                "https://canvas.wisc.edu/courses/500438/discussion_topics/17",
+                true
+        );
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByUserIdAndSourceTypeAndDetails(
+                34L,
+                "canvas_external",
+                "https://canvas.wisc.edu/courses/500438/discussion_topics/17"
+        )).thenReturn(Optional.empty());
+        when(courseRepository.findByCanvasCourseId(anyLong())).thenReturn(Optional.empty());
+        when(courseRepository.save(any(Course.class))).thenAnswer(invocation -> {
+            Course savedCourse = invocation.getArgument(0);
+            ReflectionTestUtils.setField(savedCourse, "id", 81L);
+            return savedCourse;
+        });
+        when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ArgumentCaptor<TodoItem> captor = ArgumentCaptor.forClass(TodoItem.class);
+        todoService.upsertCanvasTaskStatus(request);
+        verify(todoItemRepository).save(captor.capture());
+
+        TodoItem savedTodo = captor.getValue();
+        assertEquals("canvas_external", savedTodo.getSourceType());
+        assertEquals("Week 5 discussion", savedTodo.getTitle());
+        assertEquals("https://canvas.wisc.edu/courses/500438/discussion_topics/17", savedTodo.getDetails());
+        assertEquals("completed", savedTodo.getStatus());
+        assertNotNull(savedTodo.getCompletedAt());
+        assertFalse(savedTodo.isReminderEnabled());
+        assertEquals("CS 506", savedTodo.getCourse().getCourseName());
+        assertEquals(LocalDateTime.of(2026, 5, 3, 9, 0), savedTodo.getDueAt());
+    }
+
+    /**
+     * Checks that Canvas task completion updates an existing Canvas-backed todo in place.
+     */
+    @Test
+    void upsertCanvasTaskStatusUpdatesExistingCanvasTodo() {
+        AppUser user = buildUser(35L, "student@example.com");
+        TodoItem existingTodo = buildTodo(
+                91L,
+                user,
+                "Existing Canvas task",
+                LocalDateTime.of(2026, 5, 3, 9, 0)
+        );
+        existingTodo.setSourceType("canvas_external");
+        existingTodo.setDetails("https://canvas.wisc.edu/courses/500438/assignments/11");
+        existingTodo.setCompletedAt(LocalDateTime.of(2026, 5, 2, 8, 0));
+
+        CanvasTaskStatusRequest request = new CanvasTaskStatusRequest(
+                "   ",
+                null,
+                null,
+                "https://canvas.wisc.edu/courses/500438/assignments/11",
+                false
+        );
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByUserIdAndSourceTypeAndDetails(
+                35L,
+                "canvas_external",
+                "https://canvas.wisc.edu/courses/500438/assignments/11"
+        )).thenReturn(Optional.of(existingTodo));
+        when(todoItemRepository.save(any(TodoItem.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ArgumentCaptor<TodoItem> captor = ArgumentCaptor.forClass(TodoItem.class);
+        todoService.upsertCanvasTaskStatus(request);
+        verify(todoItemRepository).save(captor.capture());
+
+        TodoItem savedTodo = captor.getValue();
+        assertEquals("canvas_external", savedTodo.getSourceType());
+        assertEquals("Untitled", savedTodo.getTitle());
+        assertEquals("pending", savedTodo.getStatus());
+        assertNull(savedTodo.getCompletedAt());
+        assertNull(savedTodo.getDueAt());
+    }
+
+    /**
+     * Checks that Canvas task completion rejects blank task URLs.
+     */
+    @Test
+    void upsertCanvasTaskStatusRejectsBlankUrl() {
+        CanvasTaskStatusRequest request = new CanvasTaskStatusRequest(
+                "Week 5 discussion",
+                "CS 506",
+                null,
+                "   ",
+                true
+        );
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> todoService.upsertCanvasTaskStatus(request)
+        );
+
+        assertEquals("Canvas task URL is required", exception.getMessage());
+    }
+
+    /**
+     * Checks that deleteTodo removes the current user's todo entry.
+     */
+    @Test
+    void deleteTodoDeletesScopedTodo() {
+        AppUser user = buildUser(36L, "student@example.com");
+        TodoItem todoItem = buildTodo(72L, user, "Remove me", LocalDateTime.of(2026, 5, 5, 12, 0));
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(todoItemRepository.findByIdAndUserId(72L, 36L)).thenReturn(Optional.of(todoItem));
+
+        todoService.deleteTodo(72L);
+
+        verify(todoItemRepository).delete(todoItem);
+    }
+
+    /**
+     * Checks that purgeExpiredTodos delegates the cleanup to the repository.
+     */
+    @Test
+    void purgeExpiredTodosDeletesExpiredRows() {
+        when(todoItemRepository.deleteByDueAtBefore(any(LocalDateTime.class))).thenReturn(3L);
+
+        todoService.purgeExpiredTodos();
+
+        verify(todoItemRepository).deleteByDueAtBefore(any(LocalDateTime.class));
     }
 
     /**

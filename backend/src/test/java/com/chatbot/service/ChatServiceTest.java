@@ -2,13 +2,17 @@ package com.chatbot.service;
 
 import com.chatbot.dto.ChatReplyResponse;
 import com.chatbot.dto.ChatRequest;
+import com.chatbot.dto.ChatSessionResponse;
 import com.chatbot.dto.ChatTranscriptMessage;
+import com.chatbot.dto.PiazzaFolderSelectionRequest;
+import com.chatbot.dto.PiazzaFolderSelectionResponse;
 import com.chatbot.entity.AppUser;
 import com.chatbot.entity.ChatMessage;
+import com.chatbot.entity.ChatSession;
+import com.chatbot.entity.Course;
 import com.chatbot.repository.ChatMessageRepository;
 import com.chatbot.repository.ChatSessionRepository;
 import com.chatbot.repository.CourseRepository;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -57,22 +61,10 @@ class ChatServiceTest {
 
     private ChatService chatService;
 
-    @BeforeEach
-    void setUp() {
-        when(restTemplateBuilder.build()).thenReturn(restTemplate);
-        chatService = new ChatService(
-                chatSessionRepository,
-                chatMessageRepository,
-                courseRepository,
-                currentUserService,
-                restTemplateBuilder,
-                "http://llm.test"
-        );
-        when(courseRepository.findByCanvasCourseId(any())).thenReturn(Optional.empty());
-    }
-
     @Test
     void sendMessageReturnsAssistantAnswerEvenWhenTranscriptLoadFails() {
+        chatService = createChatService();
+        stubMissingCourseLookup();
         when(currentUserService.getDefaultUser()).thenReturn(buildUser());
         when(restTemplate.postForObject(
                 eq("http://llm.test/chat"),
@@ -96,6 +88,8 @@ class ChatServiceTest {
 
     @Test
     void sendMessageReturnsUnavailableFallbackWhenLlmCallFails() {
+        chatService = createChatService();
+        stubMissingCourseLookup();
         when(currentUserService.getDefaultUser()).thenReturn(buildUser());
         when(restTemplate.postForObject(
                 eq("http://llm.test/chat"),
@@ -117,6 +111,8 @@ class ChatServiceTest {
 
     @Test
     void sendMessageFallsBackToRequestThreadIdWhenResponseOmitsIt() {
+        chatService = createChatService();
+        stubMissingCourseLookup();
         when(currentUserService.getDefaultUser()).thenReturn(buildUser());
         Map<String, Object> responsePayload = new HashMap<>();
         responsePayload.put("answer", "Reply without a thread id");
@@ -146,6 +142,8 @@ class ChatServiceTest {
 
     @Test
     void sendMessageReturnsStructuredUiEffectsFromLlmResponse() {
+        chatService = createChatService();
+        stubMissingCourseLookup();
         when(currentUserService.getDefaultUser()).thenReturn(buildUser());
         Map<String, Object> responsePayload = new HashMap<>();
         responsePayload.put("threadId", "17");
@@ -170,6 +168,117 @@ class ChatServiceTest {
         assertEquals("refresh", response.uiEffects().get(0).action());
         assertEquals("reminder", response.uiEffects().get(1).target());
         assertEquals("refresh", response.uiEffects().get(1).action());
+    }
+
+    @Test
+    void getSessionsReturnsStoredTranscriptForCurrentUser() {
+        chatService = createChatService();
+        AppUser user = buildUser();
+        Course course = buildCourse(51L, 500438L, "CS 506");
+        ChatSession session = new ChatSession();
+        ReflectionTestUtils.setField(session, "id", 17L);
+        session.setUser(user);
+        session.setCourse(course);
+        session.setTitle("Canvas AI Chat");
+        session.setCanvasPageUrl("https://canvas.wisc.edu/courses/500438");
+        session.setCanvasContextType("course");
+
+        when(currentUserService.getDefaultUser()).thenReturn(user);
+        when(chatSessionRepository.findByUserIdOrderByUpdatedAtDesc(11L))
+                .thenReturn(List.of(session));
+        when(chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(17L))
+                .thenReturn(List.of(
+                        buildMessage(401L, "user", "What is due this week?"),
+                        buildMessage(402L, "assistant", "Two assignments are due this week.")
+                ));
+
+        List<ChatSessionResponse> responses = chatService.getSessions();
+
+        assertEquals(1, responses.size());
+        assertEquals(17L, responses.get(0).threadId());
+        assertEquals("Canvas AI Chat", responses.get(0).title());
+        assertEquals(51L, responses.get(0).courseId());
+        assertEquals("course", responses.get(0).contextType());
+        assertEquals(2, responses.get(0).messages().size());
+        assertEquals("assistant", responses.get(0).messages().get(1).role());
+    }
+
+    @Test
+    void sendMessageIgnoresMalformedUiEffectEntries() {
+        chatService = createChatService();
+        stubMissingCourseLookup();
+        when(currentUserService.getDefaultUser()).thenReturn(buildUser());
+        Map<String, Object> responsePayload = new HashMap<>();
+        responsePayload.put("threadId", "17");
+        responsePayload.put("answer", "Reminder refreshed.");
+        responsePayload.put("uiEffects", List.of(
+                Map.of("target", "todo"),
+                Map.of("action", "refresh"),
+                Map.of("target", "", "action", "refresh"),
+                Map.of("target", "reminder", "action", "refresh"),
+                "unexpected"
+        ));
+
+        when(restTemplate.postForObject(
+                eq("http://llm.test/chat"),
+                any(HttpEntity.class),
+                eq(Map.class)
+        )).thenReturn(responsePayload);
+        when(chatMessageRepository.findBySessionIdOrderByCreatedAtAsc(17L))
+                .thenReturn(List.of());
+
+        ChatReplyResponse response = chatService.sendMessage(buildRequest(null));
+
+        assertEquals(1, response.uiEffects().size());
+        assertEquals("reminder", response.uiEffects().get(0).target());
+        assertEquals("refresh", response.uiEffects().get(0).action());
+    }
+
+    @Test
+    void sendMessageReturnsNullThreadWhenLlmThreadIdIsInvalid() {
+        chatService = createChatService();
+        stubMissingCourseLookup();
+        when(currentUserService.getDefaultUser()).thenReturn(buildUser());
+        when(restTemplate.postForObject(
+                eq("http://llm.test/chat"),
+                any(HttpEntity.class),
+                eq(Map.class)
+        )).thenReturn(Map.of(
+                "threadId", "not-a-number",
+                "answer", "Reply from the assistant",
+                "citations", "Canvas context: course"
+        ));
+
+        ChatReplyResponse response = chatService.sendMessage(buildRequest(null));
+
+        assertNull(response.threadId());
+        assertEquals("Reply from the assistant", response.answer());
+        assertEquals(List.of("Canvas context: course"), response.citations());
+        assertTrue(response.messages().isEmpty());
+    }
+
+    @Test
+    void selectPiazzaFolderReturnsEmptyFallbackWhenLlmReturnsNull() {
+        chatService = createChatService();
+        when(currentUserService.getDefaultUser()).thenReturn(buildUser());
+        when(restTemplate.postForObject(
+                eq("http://llm.test/chat/piazza-folder-selection"),
+                any(HttpEntity.class),
+                eq(PiazzaFolderSelectionResponse.class)
+        )).thenReturn(null);
+
+        PiazzaFolderSelectionResponse response = chatService.selectPiazzaFolder(
+                new PiazzaFolderSelectionRequest(
+                        "CS 506",
+                        "Question about week 5 project",
+                        "Where should I submit the milestone?",
+                        List.of("General", "Assignments")
+                )
+        );
+
+        assertNull(response.selectedIndex());
+        assertNull(response.reason());
+        assertEquals(false, response.usedFallback());
     }
 
     private AppUser buildUser() {
@@ -201,5 +310,29 @@ class ChatServiceTest {
         message.setRoleType(role);
         message.setContent(content);
         return message;
+    }
+
+    private Course buildCourse(Long id, Long canvasCourseId, String courseName) {
+        Course course = new Course();
+        ReflectionTestUtils.setField(course, "id", id);
+        course.setCanvasCourseId(canvasCourseId);
+        course.setCourseName(courseName);
+        return course;
+    }
+
+    private void stubMissingCourseLookup() {
+        when(courseRepository.findByCanvasCourseId(any())).thenReturn(Optional.empty());
+    }
+
+    private ChatService createChatService() {
+        when(restTemplateBuilder.build()).thenReturn(restTemplate);
+        return new ChatService(
+                chatSessionRepository,
+                chatMessageRepository,
+                courseRepository,
+                currentUserService,
+                restTemplateBuilder,
+                "http://llm.test"
+        );
     }
 }

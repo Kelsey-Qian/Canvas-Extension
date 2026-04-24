@@ -12,7 +12,7 @@ from app.request_context import request_context
 from app.services.page_context_policy import (
     should_include_page_context_for_specialized_draft,
 )
-from app.tools.page_tools import get_current_canvas_page
+from app.tools import page_tools
 
 
 def test_should_include_page_context_only_for_explicit_page_references():
@@ -31,7 +31,9 @@ def test_should_include_page_context_only_for_explicit_page_references():
     )
 
 
-def test_current_canvas_page_tool_reads_request_scoped_page_context():
+def test_current_canvas_page_tool_reads_request_scoped_page_context(monkeypatch):
+    monkeypatch.setattr(page_tools, "sanitize_tool_output", lambda text: text)
+
     with request_context(
         "token",
         context_type="course",
@@ -39,7 +41,7 @@ def test_current_canvas_page_tool_reads_request_scoped_page_context():
         page_context="Visible assignment and announcement content.",
         canvas_course_id=123,
     ):
-        result = get_current_canvas_page.invoke({})
+        result = page_tools.get_current_canvas_page.invoke({})
 
     assert "Current Canvas page inspection:" in result
     assert "Context type: course" in result

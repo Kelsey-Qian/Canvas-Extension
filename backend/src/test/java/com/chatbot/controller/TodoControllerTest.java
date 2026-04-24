@@ -13,6 +13,7 @@ import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -192,6 +193,96 @@ class TodoControllerTest {
                 .thenThrow(new IllegalArgumentException("Todo not found"));
 
         mockMvc.perform(patch("/api/todos/999/complete"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value("error"))
+                .andExpect(jsonPath("$.message").value("Todo not found"));
+    }
+
+    /**
+     * Checks that PATCH /api/todos/{todoId}/incomplete returns 200 OK with the reopened todo.
+     */
+    @Test
+    void markIncompleteReturnsUpdatedTodoWithPendingStatus() throws Exception {
+        when(todoService.markIncomplete(11L)).thenReturn(
+                new TodoResponse(
+                        11L,
+                        "CS 506 project",
+                        "Write final report",
+                        "custom",
+                        "pending",
+                        "high",
+                        "2026-05-01T23:59",
+                        true,
+                        51L,
+                        "CS 506",
+                        null
+                )
+        );
+
+        mockMvc.perform(patch("/api/todos/11/incomplete"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(11))
+                .andExpect(jsonPath("$.status").value("pending"))
+                .andExpect(jsonPath("$.title").value("CS 506 project"));
+    }
+
+    /**
+     * Checks that PATCH /api/todos/canvas-status returns the upserted Canvas-backed todo.
+     */
+    @Test
+    void updateCanvasTaskStatusReturnsUpsertedTodoResponse() throws Exception {
+        when(todoService.upsertCanvasTaskStatus(any())).thenReturn(
+                new TodoResponse(
+                        31L,
+                        "Week 5 discussion",
+                        "https://canvas.wisc.edu/courses/500438/discussion_topics/17",
+                        "canvas_external",
+                        "completed",
+                        "medium",
+                        "2026-05-03T09:00",
+                        false,
+                        78L,
+                        "CS 506",
+                        null
+                )
+        );
+
+        mockMvc.perform(patch("/api/todos/canvas-status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title": "Week 5 discussion",
+                                  "courseName": "CS 506",
+                                  "dueAt": "2026-05-03T09:00",
+                                  "url": "https://canvas.wisc.edu/courses/500438/discussion_topics/17",
+                                  "completed": true
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sourceType").value("canvas_external"))
+                .andExpect(jsonPath("$.status").value("completed"))
+                .andExpect(jsonPath("$.details")
+                        .value("https://canvas.wisc.edu/courses/500438/discussion_topics/17"));
+    }
+
+    /**
+     * Checks that DELETE /api/todos/{todoId} returns 204 No Content when deletion succeeds.
+     */
+    @Test
+    void deleteTodoReturnsNoContent() throws Exception {
+        mockMvc.perform(delete("/api/todos/12"))
+                .andExpect(status().isNoContent());
+    }
+
+    /**
+     * Checks that DELETE /api/todos/{todoId} returns 400 Bad Request when todo is missing.
+     */
+    @Test
+    void deleteTodoReturnsBadRequestWhenTodoIsMissing() throws Exception {
+        org.mockito.Mockito.doThrow(new IllegalArgumentException("Todo not found"))
+                .when(todoService).deleteTodo(999L);
+
+        mockMvc.perform(delete("/api/todos/999"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value("error"))
                 .andExpect(jsonPath("$.message").value("Todo not found"));

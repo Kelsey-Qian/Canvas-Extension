@@ -83,6 +83,17 @@ services:
       retries: 3
       start_period: 40s
 
+  backend-test:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: build
+    container_name: chatbot-backend-test
+    working_dir: /app
+    command: ["mvn", "test"]
+    profiles:
+      - test
+
   # FastAPI LLM Service
   llm-service:
     build:
@@ -114,6 +125,16 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+
+  llm-test:
+    build:
+      context: ./llm-service
+      dockerfile: Dockerfile
+    container_name: chatbot-llm-test
+    working_dir: /app
+    command: ["pytest", "test"]
+    profiles:
+      - test
 
   # React Frontend
   frontend:
