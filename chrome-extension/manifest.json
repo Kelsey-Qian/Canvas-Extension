@@ -38,7 +38,8 @@
         "scripts/content.js",
         "scripts/page-reader.js",
         "scripts/chat-launcher.js",
-        "scripts/calendar/calendar.js"
+        "scripts/calendar/calendar.js",
+        "scripts/calendar/calendarCustomItems.js"
       ],
       "css": [
         "styles/chat-launcher.css",
