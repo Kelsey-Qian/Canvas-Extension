@@ -245,6 +245,12 @@ function getSelectableRecipients(contactInfo: CourseContactInfo | null): CourseC
   });
 }
 
+function hasKnownRecipient(contactInfo: CourseContactInfo | null): boolean {
+  return Boolean(
+    getSuggestedRecipient(contactInfo) || getSelectableRecipients(contactInfo).length > 0
+  );
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -443,6 +449,18 @@ export default function Chat() {
     currentPageMetadata?.url || document.referrer || null
   );
 
+  const refreshCourseContactInfo = async (
+    canvasCourseId: number
+  ): Promise<CourseContactInfo | null> => {
+    try {
+      const refreshedContactInfo = await getCourseContactInfo(canvasCourseId);
+      setCourseContactInfo(refreshedContactInfo);
+      return refreshedContactInfo;
+    } catch {
+      return null;
+    }
+  };
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, draftComposer, piazzaDraftComposer]);
@@ -614,6 +632,24 @@ export default function Chat() {
           },
         ]);
       }
+
+      const latestAssistantMessage = [...response.messages]
+        .reverse()
+        .find((message) => message.role === 'assistant');
+      const latestAssistantContent = latestAssistantMessage?.content || response.answer || '';
+      const parsedLatestRecipient = parseEmailRecipient(latestAssistantContent);
+
+      if (parsedLatestRecipient?.email) {
+        setLastRecipientEmail(parsedLatestRecipient.email);
+      }
+
+      if (
+        canvasCourseId &&
+        parseEmailDraft(latestAssistantContent) &&
+        (!parsedLatestRecipient?.email || !hasKnownRecipient(courseContactInfo))
+      ) {
+        void refreshCourseContactInfo(canvasCourseId);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send message');
       setMessages((prev) => prev.filter((msg) => msg.id !== userMessage.id));
@@ -640,21 +676,32 @@ export default function Chat() {
     setIsOpeningPiazzaDraft(false);
   };
 
-  const handleOpenDraftComposer = (message: Message) => {
+  const handleOpenDraftComposer = async (message: Message) => {
     const parsedDraft = parseEmailDraft(message.content);
     if (!parsedDraft) {
       return;
     }
     const parsedRecipient = parseEmailRecipient(message.content);
+    let effectiveContactInfo = courseContactInfo;
 
-    const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(courseContactInfo);
+    if (
+      !parsedRecipient?.email &&
+      currentCanvasCourseId &&
+      !lastRecipientEmail &&
+      !hasKnownRecipient(courseContactInfo)
+    ) {
+      effectiveContactInfo =
+        (await refreshCourseContactInfo(currentCanvasCourseId)) || courseContactInfo;
+    }
+
+    const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(effectiveContactInfo);
 
     setDraftComposer({
       sourceMessageId: message.id,
       to:
         parsedRecipient?.email ||
         inferDraftRecipient(
-          courseContactInfo,
+          effectiveContactInfo,
           messages,
           message,
           parsedDraft,
