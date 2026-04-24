@@ -24,7 +24,7 @@ const createTaskElement = (task) => {
 
     const timeSpan = document.createElement('span');
     timeSpan.className = 'fc-time';
-    
+
     // formatting the time string if a due date exists
     if (dueDate) {
         const hours = dueDate.getHours();
@@ -81,7 +81,9 @@ const injectElementToCalendar = async () => {
     tasks.forEach(task => {
         if (!task.due_date) return;
 
-        const dateStr = new Date(task.due_date).toISOString().split('T')[0];
+        // using local date components to avoid utc conversion shifting the date
+        const d = new Date(task.due_date);
+        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
         // looking for the specific date cell in the calendar grid
         const dayTop = document.querySelector(`.fc-day-top[data-date="${dateStr}"]`);
@@ -94,21 +96,52 @@ const injectElementToCalendar = async () => {
         const tbody = table.querySelector('tbody');
         if (!tbody) return;
 
-        // traversing rows to find the correct visual column for placement
-        let targetTd = null;
-        for (const row of tbody.rows) {
+        // building a grid map storing actual cell references to handle both colspan and rowspan
+        const cellMap = {};
+        for (let rowIdx = 0; rowIdx < tbody.rows.length; rowIdx++) {
+            if (!cellMap[rowIdx]) cellMap[rowIdx] = {};
+
             let visualCol = 0;
-            for (const cell of row.cells) {
-                if (visualCol === colIndex) {
+            for (const cell of tbody.rows[rowIdx].cells) {
+                // skipping columns already claimed by a rowspan from a previous row
+                while (cellMap[rowIdx][visualCol]) visualCol++;
+
+                const colSpan = cell.colSpan || 1;
+                const rowSpan = cell.rowSpan || 1;
+
+                // storing the actual cell reference for every slot it occupies
+                for (let r = rowIdx; r < rowIdx + rowSpan; r++) {
+                    if (!cellMap[r]) cellMap[r] = {};
+                    for (let c = visualCol; c < visualCol + colSpan; c++) {
+                        cellMap[r][c] = cell;
+                    }
+                }
+
+                visualCol += colSpan;
+            }
+        }
+
+        // first priority — find the last existing fc-event-container at this column
+        let targetTd = null;
+        for (let rowIdx = 0; rowIdx < tbody.rows.length; rowIdx++) {
+            const cell = cellMap[rowIdx] && cellMap[rowIdx][colIndex];
+            if (cell && cell.classList.contains('fc-event-container')) {
+                targetTd = cell;
+            }
+        }
+
+        // second priority — reuse any existing td at this column (e.g. an empty rowspan td)
+        if (!targetTd) {
+            for (let rowIdx = 0; rowIdx < tbody.rows.length; rowIdx++) {
+                const cell = cellMap[rowIdx] && cellMap[rowIdx][colIndex];
+                if (cell) {
                     targetTd = cell;
                     break;
                 }
-                visualCol += (cell.colSpan || 1);
             }
-            if (targetTd) break;
         }
 
-        // if no cell exists at this column, we create a new row to house it
+        // last resort — every slot at this column is truly missing, so create a new row
         if (!targetTd) {
             const newRow = document.createElement('tr');
             newRow.style.minHeight = '18px';
@@ -157,12 +190,12 @@ const init = () => {
     }, 300);
 };
 
-// starting up!
+// only auto-start in the browser, not during test runs
 if (typeof module === 'undefined') {
     init();
 }
 
-// exports for testing
+// exporting functions for testing
 if (typeof module !== 'undefined') {
     module.exports = { createTaskElement, injectElementToCalendar, observeCalendar, init };
 }
