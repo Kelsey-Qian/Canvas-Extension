@@ -23,7 +23,6 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -201,12 +200,11 @@ public class ReminderCanvasSyncService {
         todoItemRepository.save(todoItem);
     }
 
-    private static final ZoneId CANVAS_DISPLAY_ZONE = ZoneId.of("America/Chicago");
-
     private LocalDateTime parseCanvasDateTime(String dueAt) {
-        return OffsetDateTime.parse(dueAt)
-                .atZoneSameInstant(CANVAS_DISPLAY_ZONE)
-                .toLocalDateTime();
+        // Store the UTC wall-clock as a naive LocalDateTime. The extension
+        // reinterprets these strings as UTC on read (by appending 'Z') so
+        // that Canvas-sourced and user-created times share one convention.
+        return OffsetDateTime.parse(dueAt).toLocalDateTime();
     }
 
     private String extractNextPageUrl(String linkHeader) {
