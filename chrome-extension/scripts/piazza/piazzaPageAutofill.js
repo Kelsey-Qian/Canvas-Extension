@@ -6,7 +6,7 @@
   const PENDING_DRAFT_TTL_MS = 15 * 60 * 1000;
   const AUTOFILL_TIMEOUT_MS = 30_000;
   const RETRY_DELAYS_MS = [0, 500, 1500, 3000, 6000, 9000];
-  const RETRY_INTERVAL_MS = 1_000;
+  const RETRY_INTERVAL_MS = 2_500;
   const ACTION_COOLDOWN_MS = 1_500;
   const PIAZZA_HOST_PATTERN = /(^|\.)piazza\.com$/i;
   const LOG_PREFIX = "[Canvas AI Piazza]";
@@ -14,6 +14,9 @@
     "form, [role='dialog'], .modal, .new_post, .compose, .question, .post_region, .post-form, .post_content";
   let draftBanner = null;
   let autofillCompleted = false;
+  let autofillAttemptInFlight = false;
+  let submitDetectionInstalled = false;
+  let postSubmissionNotified = false;
   let folderRecommendationCacheKey = null;
   let folderRecommendationPromise = null;
   let folderRecommendationResult = null;
@@ -911,13 +914,14 @@
 
   function inferAudiencePreference(draft) {
     const combinedText = normalizeText(`${draft?.title || ""} ${draft?.body || ""}`);
-    const instructorPatterns = [
-      /\binstructor\b/,
-      /\bprofessor\b/,
-      /\bta\b/,
-      /\bstaff\b/,
+    const privateAudiencePatterns = [
       /\bprivate\b/,
-      /\bonly instructor\b/,
+      /\bprivately\b/,
+      /\binstructors?\s+only\b/,
+      /\bstaff\s+only\b/,
+      /\bprofessors?\s+only\b/,
+      /\btas?\s+only\b/,
+      /\bfor the instructors?\b/,
       /교수/,
       /조교/,
       /강사/,
@@ -925,9 +929,25 @@
       /개인/,
     ];
 
-    return instructorPatterns.some((pattern) => pattern.test(combinedText))
+    return privateAudiencePatterns.some((pattern) => pattern.test(combinedText))
       ? "instructors"
       : "entire-class";
+  }
+
+  function resolvePiazzaDraftFields() {
+    const bodyField = findKnownPiazzaBodyField() || findBestField(scoreBodyField);
+    const composerRoot = getComposerRoot(bodyField);
+    const titleField =
+      findTitleFieldNearBodyField(bodyField) ||
+      findKnownPiazzaTitleField(composerRoot) ||
+      findKnownPiazzaTitleField() ||
+      findBestField(scoreTitleField, bodyField);
+
+    return {
+      titleField,
+      bodyField,
+      composerRoot,
+    };
   }
 
   function ensureAudienceSelection(root, draft) {
@@ -2317,159 +2337,315 @@
     });
   }
 
-  async function tryAutofillDraft() {
-    const draft = await getPendingDraft();
-    if (!draft || autofillCompleted) {
+  async function notifyPosted(triggerSource, actionLabel) {
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage(
+        {
+          type: "piazzaDraftPosted",
+          postedUrl: window.location.href,
+          triggerSource,
+          actionLabel,
+        },
+        () => {
+          resolve();
+        }
+      );
+    });
+  }
+
+  function isFieldMeaningfullyFilled(element) {
+    return normalizeText(readFieldValue(element)).length > 0;
+  }
+
+  function isLikelySubmitAction(element) {
+    if (!(element instanceof HTMLElement) || isElementDisabled(element)) {
       return false;
     }
 
-    if (isDraftExpired(draft)) {
-      showBanner("The Canvas AI Piazza draft expired before it could be inserted.", "warning");
+    const combinedText = normalizeText(
+      [
+        element.textContent,
+        element.getAttribute("aria-label"),
+        element.getAttribute("title"),
+        element.getAttribute("value"),
+        element.getAttribute("name"),
+        element.getAttribute("id"),
+        String(element.className || ""),
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+
+    if (!combinedText) {
+      return element instanceof HTMLInputElement && element.type === "submit";
+    }
+
+    const excludePatterns = [
+      /\bnew post\b/,
+      /\bnew question\b/,
+      /\bask a question\b/,
+      /\bcreate post\b/,
+      /\bcreate question\b/,
+      /\bpost to\b/,
+      /\bvisible to\b/,
+      /\baudience\b/,
+    ];
+    if (excludePatterns.some((pattern) => pattern.test(combinedText))) {
       return false;
+    }
+
+    const submitPatterns = [
+      /^post$/,
+      /^submit$/,
+      /^publish$/,
+      /^send$/,
+      /\bpost my question\b/,
+      /\bpost question\b/,
+      /\bsubmit question\b/,
+      /\bpublish post\b/,
+      /\bpost anonymously\b/,
+    ];
+    return (
+      submitPatterns.some((pattern) => pattern.test(combinedText)) ||
+      (element instanceof HTMLInputElement && element.type === "submit")
+    );
+  }
+
+  async function maybeNotifyPosted(triggerSource, element) {
+    if (postSubmissionNotified) {
+      return;
+    }
+
+    const draft = await getPendingDraft();
+    if (!draft) {
+      return;
     }
 
     const filledFlag = `${FILLED_FLAG_PREFIX}${buildDraftFingerprint(draft)}`;
-    if (window.sessionStorage.getItem(filledFlag)) {
-      autofillCompleted = true;
-      return true;
+    if (!window.sessionStorage.getItem(filledFlag)) {
+      return;
     }
 
-    const bodyField = findKnownPiazzaBodyField() || findBestField(scoreBodyField);
-    const composerRoot = getComposerRoot(bodyField);
-    const titleField =
-      findTitleFieldNearBodyField(bodyField) ||
-      findKnownPiazzaTitleField(composerRoot) ||
-      findKnownPiazzaTitleField() ||
-      findBestField(scoreTitleField, bodyField);
+    postSubmissionNotified = true;
+    await notifyPosted(triggerSource, normalizeElementText(element));
+  }
 
-    if (!titleField || !bodyField || titleField === bodyField) {
-      const newPostButton = findNewPostButton();
-      if (newPostButton) {
-        if (isElementDisabled(newPostButton)) {
-          logDebug("New Post button is visible but currently disabled.", describeElement(newPostButton));
-        } else {
-          clickWithCooldown(
-            `compose:${normalizeElementText(newPostButton) || "new-post-button"}`,
-            newPostButton
-          );
+  function installSubmitDetection() {
+    if (submitDetectionInstalled) {
+      return;
+    }
+
+    submitDetectionInstalled = true;
+
+    document.addEventListener(
+      "submit",
+      (event) => {
+        void maybeNotifyPosted("form-submit", event.target);
+      },
+      true
+    );
+
+    document.addEventListener(
+      "click",
+      (event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) {
+          return;
         }
-        return false;
-      }
 
-      const composeTrigger = findComposeTrigger();
-      if (composeTrigger) {
-        clickWithCooldown(
-          `compose:${normalizeElementText(composeTrigger)}`,
-          composeTrigger
+        const actionElement = target.closest(
+          "button, input[type='submit'], input[type='button'], a, [role='button']"
         );
-        return false;
-      }
+        if (!isLikelySubmitAction(actionElement)) {
+          return;
+        }
 
-      const floatingComposeTrigger = findFloatingComposeTrigger();
-      if (floatingComposeTrigger) {
-        clickWithCooldown(
-          `floating-compose:${normalizeElementText(floatingComposeTrigger) || "floating-action"}`,
-          floatingComposeTrigger
-        );
-        return false;
-      }
+        void maybeNotifyPosted("click", actionElement);
+      },
+      true
+    );
+  }
 
-      const questionTypeTrigger = findQuestionTypeTrigger();
-      if (questionTypeTrigger) {
-        clickWithCooldown(
-          `question-type:${normalizeElementText(questionTypeTrigger)}`,
-          questionTypeTrigger
-        );
-        return false;
-      }
-
-      const questionsTabTrigger = findQuestionsTabTrigger();
-      if (questionsTabTrigger) {
-        clickWithCooldown(
-          `questions-tab:${normalizeElementText(questionsTabTrigger)}`,
-          questionsTabTrigger
-        );
-        return false;
-      }
-
-      logDebug("Could not find a visible Piazza compose trigger on this pass.", {
-        potentialComposeCandidates: getPotentialComposeCandidates(),
-      });
-      logDebug("Could not find a visible Piazza compose trigger on this pass.");
+  async function tryAutofillDraft() {
+    if (autofillAttemptInFlight) {
       return false;
     }
 
-    const activeComposerRoot = getComposerRoot(titleField, bodyField);
-    if (!(await configureComposer(activeComposerRoot, draft))) {
-      return false;
-    }
+    autofillAttemptInFlight = true;
+    try {
+      const draft = await getPendingDraft();
+      if (!draft) {
+        return false;
+      }
 
-    logDebug("Found Piazza draft fields.", {
-      titleField: describeElement(titleField),
-      bodyField: describeElement(bodyField),
-    });
+      if (isDraftExpired(draft)) {
+        showBanner("The Canvas AI Piazza draft expired before it could be inserted.", "warning");
+        return false;
+      }
 
-    if (isTinyMceBodyElement(bodyField) && !isTinyMceReady(bodyField)) {
-      logDebug("Piazza body editor is present but not ready yet.", {
+      const filledFlag = `${FILLED_FLAG_PREFIX}${buildDraftFingerprint(draft)}`;
+      const wasPreviouslyFilled = window.sessionStorage.getItem(filledFlag) === "1";
+
+      let { bodyField, titleField } = resolvePiazzaDraftFields();
+
+      if (!titleField || !bodyField || titleField === bodyField) {
+        const newPostButton = findNewPostButton();
+        if (newPostButton) {
+          if (isElementDisabled(newPostButton)) {
+            logDebug("New Post button is visible but currently disabled.", describeElement(newPostButton));
+          } else {
+            clickWithCooldown(
+              `compose:${normalizeElementText(newPostButton) || "new-post-button"}`,
+              newPostButton
+            );
+          }
+          return false;
+        }
+
+        const composeTrigger = findComposeTrigger();
+        if (composeTrigger) {
+          clickWithCooldown(
+            `compose:${normalizeElementText(composeTrigger)}`,
+            composeTrigger
+          );
+          return false;
+        }
+
+        const floatingComposeTrigger = findFloatingComposeTrigger();
+        if (floatingComposeTrigger) {
+          clickWithCooldown(
+            `floating-compose:${normalizeElementText(floatingComposeTrigger) || "floating-action"}`,
+            floatingComposeTrigger
+          );
+          return false;
+        }
+
+        const questionTypeTrigger = findQuestionTypeTrigger();
+        if (questionTypeTrigger) {
+          clickWithCooldown(
+            `question-type:${normalizeElementText(questionTypeTrigger)}`,
+            questionTypeTrigger
+          );
+          return false;
+        }
+
+        const questionsTabTrigger = findQuestionsTabTrigger();
+        if (questionsTabTrigger) {
+          clickWithCooldown(
+            `questions-tab:${normalizeElementText(questionsTabTrigger)}`,
+            questionsTabTrigger
+          );
+          return false;
+        }
+
+        logDebug("Could not find a visible Piazza compose trigger on this pass.", {
+          potentialComposeCandidates: getPotentialComposeCandidates(),
+        });
+        logDebug("Could not find a visible Piazza compose trigger on this pass.");
+        return false;
+      }
+
+      const activeComposerRoot = getComposerRoot(titleField, bodyField);
+      if (!(await configureComposer(activeComposerRoot, draft))) {
+        return false;
+      }
+
+      // Audience selection can re-render the compose form and replace the TinyMCE
+      // iframe/body node, so resolve the editable fields again before writing.
+      ({ bodyField, titleField } = resolvePiazzaDraftFields());
+      if (!titleField || !bodyField || titleField === bodyField) {
+        logDebug("Piazza composer fields changed after configuration; waiting for fresh fields.");
+        return false;
+      }
+
+      logDebug("Found Piazza draft fields.", {
+        titleField: describeElement(titleField),
         bodyField: describeElement(bodyField),
       });
-      return false;
-    }
 
-    logDebug("Attempting to write draft fields", {
-      draftTitle: draft.title,
-      draftBody: draft.body.substring(0, 100),
-    });
+      if (isTinyMceBodyElement(bodyField) && !isTinyMceReady(bodyField)) {
+        logDebug("Piazza body editor is present but not ready yet.", {
+          bodyField: describeElement(bodyField),
+        });
+        return false;
+      }
 
-    const titleWriteSucceeded = writeFieldValue(titleField, draft.title);
-    const bodyWriteSucceeded = writeFieldValue(bodyField, draft.body);
+      const titleMatches = hasExpectedFieldValue(titleField, draft.title);
+      const bodyMatches = hasExpectedFieldValue(bodyField, draft.body);
+      if (titleMatches && bodyMatches) {
+        autofillCompleted = true;
+        return true;
+      }
 
-    logDebug("Write attempt completed", {
-      titleWriteSucceeded,
-      bodyWriteSucceeded,
-      observedTitleValue: readFieldValue(titleField),
-      observedBodyValue: readFieldValue(bodyField)?.substring(0, 100),
-    });
+      if (
+        wasPreviouslyFilled &&
+        isFieldMeaningfullyFilled(titleField) &&
+        isFieldMeaningfullyFilled(bodyField)
+      ) {
+        // After the first successful fill, leave user edits alone unless a later
+        // DOM re-render clears one of the fields completely.
+        return true;
+      }
 
-    if (!titleWriteSucceeded || !bodyWriteSucceeded) {
-      logDebug("Piazza draft field write did not stick.", {
+      logDebug("Attempting to write draft fields", {
+        draftTitle: draft.title,
+        draftBody: draft.body.substring(0, 100),
+      });
+
+      const titleWriteSucceeded = writeFieldValue(titleField, draft.title);
+      const bodyWriteSucceeded = writeFieldValue(bodyField, draft.body);
+
+      logDebug("Write attempt completed", {
         titleWriteSucceeded,
         bodyWriteSucceeded,
         observedTitleValue: readFieldValue(titleField),
-        observedBodyValue: readFieldValue(bodyField),
-        titleField: describeElement(titleField),
-        bodyField: describeElement(bodyField),
+        observedBodyValue: readFieldValue(bodyField)?.substring(0, 100),
       });
-      return false;
-    }
 
-    logDebug("Waiting for field values to persist...");
+      if (!titleWriteSucceeded || !bodyWriteSucceeded) {
+        logDebug("Piazza draft field write did not stick.", {
+          titleWriteSucceeded,
+          bodyWriteSucceeded,
+          observedTitleValue: readFieldValue(titleField),
+          observedBodyValue: readFieldValue(bodyField),
+          titleField: describeElement(titleField),
+          bodyField: describeElement(bodyField),
+        });
+        return false;
+      }
 
-    const titlePersisted = await waitForExpectedFieldValue(titleField, draft.title);
-    const bodyPersisted = await waitForExpectedFieldValue(bodyField, draft.body);
+      logDebug("Waiting for field values to persist...");
 
-    logDebug("Persistence check completed", {
-      titlePersisted,
-      bodyPersisted,
-    });
+      const titlePersisted = await waitForExpectedFieldValue(titleField, draft.title);
+      const bodyPersisted = await waitForExpectedFieldValue(bodyField, draft.body);
 
-    if (!titlePersisted || !bodyPersisted) {
-      logDebug("Piazza draft field values did not persist.", {
+      logDebug("Persistence check completed", {
         titlePersisted,
         bodyPersisted,
-        observedTitleValue: readFieldValue(titleField),
-        observedBodyValue: readFieldValue(bodyField),
-        titleField: describeElement(titleField),
-        bodyField: describeElement(bodyField),
       });
-      return false;
-    }
 
-    window.sessionStorage.setItem(filledFlag, "1");
-    autofillCompleted = true;
-    showBanner("Canvas AI inserted your Piazza draft. Please review it before posting.", "success");
-    await notifyFilled();
-    return true;
+      if (!titlePersisted || !bodyPersisted) {
+        logDebug("Piazza draft field values did not persist.", {
+          titlePersisted,
+          bodyPersisted,
+          observedTitleValue: readFieldValue(titleField),
+          observedBodyValue: readFieldValue(bodyField),
+          titleField: describeElement(titleField),
+          bodyField: describeElement(bodyField),
+        });
+        return false;
+      }
+
+      window.sessionStorage.setItem(filledFlag, "1");
+      autofillCompleted = true;
+      if (!wasPreviouslyFilled) {
+        showBanner("Canvas AI inserted your Piazza draft. Please review it before posting.", "success");
+        await notifyFilled();
+      }
+      return true;
+    } finally {
+      autofillAttemptInFlight = false;
+    }
   }
 
   async function bootAutofill() {
@@ -2478,17 +2654,15 @@
       return;
     }
 
-    let retryTimer = null;
+    installSubmitDetection();
     showBanner("Opening your Canvas AI Piazza draft...", "info");
     RETRY_DELAYS_MS.forEach((delayMs) => {
       window.setTimeout(() => {
         void tryAutofillDraft();
       }, delayMs);
     });
-    retryTimer = window.setInterval(() => {
-      if (!autofillCompleted) {
-        void tryAutofillDraft();
-      }
+    window.setInterval(() => {
+      void tryAutofillDraft();
     }, RETRY_INTERVAL_MS);
 
     const observer = new MutationObserver(() => {
@@ -2501,13 +2675,9 @@
     });
 
     window.setTimeout(() => {
-      observer.disconnect();
-      if (retryTimer !== null) {
-        window.clearInterval(retryTimer);
-      }
       if (!autofillCompleted) {
         showBanner(
-          "Canvas AI could not find the Piazza composer automatically yet. Open a new post and this page will try again while the draft is still pending.",
+          "Canvas AI could not find the Piazza composer automatically yet. Open a new post and this page will keep trying while the draft is still pending.",
           "warning"
         );
       }

@@ -260,6 +260,10 @@ function sanitizePiazzaDraftPayload(draft, overrides = {}) {
     requesterTabId: overrides.requesterTabId ?? draft?.requesterTabId ?? null,
     openedUrl: normalizePiazzaUrl(overrides.openedUrl || draft?.openedUrl) || null,
     resolutionSource: overrides.resolutionSource || draft?.resolutionSource || null,
+    fillStatus: overrides.fillStatus || draft?.fillStatus || "pending",
+    firstFilledAt: overrides.firstFilledAt || draft?.firstFilledAt || null,
+    lastFilledAt: overrides.lastFilledAt || draft?.lastFilledAt || null,
+    postedAt: overrides.postedAt || draft?.postedAt || null,
   };
 }
 
@@ -287,6 +291,20 @@ async function savePendingPiazzaDraft(draft, overrides = {}) {
 
 async function clearPendingPiazzaDraft() {
   await storageLocalRemove(PENDING_PIAZZA_DRAFT_KEY);
+}
+
+async function clearPendingPiazzaDraftForTab(tabId) {
+  if (!tabId) {
+    return false;
+  }
+
+  const pendingDraft = await getPendingPiazzaDraft();
+  if (!pendingDraft || pendingDraft.targetTabId !== tabId) {
+    return false;
+  }
+
+  await clearPendingPiazzaDraft();
+  return true;
 }
 
 async function getCanvasTabFromSender(sender) {
@@ -598,11 +616,52 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "piazzaDraftFilled") {
     (async () => {
       try {
-        await clearPendingPiazzaDraft();
+        const pendingDraft = await getPendingPiazzaDraft();
+        const senderTabId = sender?.tab?.id;
+        if (!pendingDraft || !senderTabId || pendingDraft.targetTabId !== senderTabId) {
+          sendResponse({ success: false, ignored: true });
+          return;
+        }
+
+        const now = new Date().toISOString();
+        await savePendingPiazzaDraft(pendingDraft, {
+          targetTabId: senderTabId,
+          openedUrl: message.filledUrl || pendingDraft.openedUrl,
+          fillStatus: "filled",
+          firstFilledAt: pendingDraft.firstFilledAt || now,
+          lastFilledAt: now,
+        });
         sendResponse({ success: true });
       } catch (error) {
         console.error("Error clearing pending Piazza draft:", error);
         sendResponse({ success: false });
+      }
+    })();
+
+    return true;
+  }
+
+  if (message.type === "piazzaDraftPosted") {
+    (async () => {
+      try {
+        const pendingDraft = await getPendingPiazzaDraft();
+        const senderTabId = sender?.tab?.id;
+        if (!pendingDraft || !senderTabId || pendingDraft.targetTabId !== senderTabId) {
+          sendResponse({ success: false, ignored: true });
+          return;
+        }
+
+        await savePendingPiazzaDraft(pendingDraft, {
+          postedAt: new Date().toISOString(),
+        });
+        await clearPendingPiazzaDraft();
+        sendResponse({ success: true });
+      } catch (error) {
+        console.error("Error clearing posted Piazza draft:", error);
+        sendResponse({
+          success: false,
+          error: error instanceof Error ? error.message : "Failed to clear posted Piazza draft.",
+        });
       }
     })();
 
@@ -875,6 +934,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     return true; // Required for async sendResponse
   }
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void clearPendingPiazzaDraftForTab(tabId).catch((error) => {
+    console.error("Error clearing pending Piazza draft after tab close:", error);
+  });
 });
 
 /**

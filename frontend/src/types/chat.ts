@@ -1,8 +1,30 @@
+export interface AssistantPayloadRecipient {
+  name: string | null;
+  email: string;
+  role: string | null;
+}
+
+export interface AssistantPayloadCourse {
+  canvasCourseId: number | null;
+  courseName: string | null;
+  piazzaCanvasUrl: string | null;
+}
+
+export interface AssistantPayload {
+  type: 'email_draft' | 'piazza_draft';
+  subject: string | null;
+  title: string | null;
+  body: string;
+  recipient: AssistantPayloadRecipient | null;
+  course: AssistantPayloadCourse | null;
+}
+
 export interface Message {
   id: number;
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
+  assistantPayload?: AssistantPayload | null;
 }
 
 export interface ChatRequest {
@@ -16,10 +38,17 @@ export interface ChatRequest {
 }
 
 export interface ChatResponse {
-  threadId: number;
+  threadId: number | null;
   answer: string;
   citations: string[];
+  assistantPayload?: AssistantPayload | null;
   messages: Message[];
+  uiEffects: ChatUiEffect[];
+}
+
+export interface ChatUiEffect {
+  target: string;
+  action: string;
 }
 
 export interface UserPreferences {

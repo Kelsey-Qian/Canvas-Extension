@@ -290,9 +290,15 @@ This mounts local source into the backend, llm-service, and frontend containers 
 
 ### Backend (JUnit + Spring Boot Test)
 ```bash
-cd backend
-./mvnw test             # or: docker compose run --rm backend mvn test
+docker compose run --rm backend-test
 ```
+
+### LLM service (pytest)
+```bash
+docker compose run --rm llm-test
+```
+
+Python does not have a Spring-style built-in test harness; in practice `pytest` is the standard test runner, and the `llm-test` service above runs it inside Docker so no local Python setup is required.
 
 ### Chrome extension (Jest)
 ```bash

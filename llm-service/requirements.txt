@@ -26,3 +26,6 @@ python-dotenv
 #DB
 pymysql
 SQLAlchemy>=2.0,<3.0
+
+# Testing
+pytest>=8,<9

@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { getCourseContactInfo, sendChatMessage } from '../api/chatApi';
-import { CourseContactInfo, CourseContactPerson, Message, PageMetadata } from '../types/chat';
+import {
+  AssistantPayload,
+  ChatUiEffect,
+  CourseContactInfo,
+  CourseContactPerson,
+  Message,
+  PageMetadata,
+} from '../types/chat';
 import '../styles/Chat.css';
 
 interface ParsedEmailDraft {
@@ -15,8 +22,8 @@ interface ParsedPiazzaDraft {
 }
 
 interface ParsedPiazzaCourseMetadata {
-  canvasCourseId: number;
-  courseName: string;
+  canvasCourseId: number | null;
+  courseName: string | null;
   piazzaCanvasUrl: string | null;
 }
 
@@ -24,6 +31,19 @@ interface ParsedEmailRecipient {
   name: string;
   email: string;
   role: string;
+}
+
+interface ParsedEmailDraftPayload extends ParsedEmailDraft {
+  recipient: ParsedEmailRecipient | null;
+}
+
+interface ParsedPiazzaDraftPayload extends ParsedPiazzaDraft {
+  course: ParsedPiazzaCourseMetadata | null;
+}
+
+interface AssistantMessageLike {
+  content: string;
+  assistantPayload?: AssistantPayload | null;
 }
 
 interface EmailDraftComposer extends ParsedEmailDraft {
@@ -67,6 +87,9 @@ interface PageContextSnapshot {
   metadata: PageMetadata | null;
   receivedAt: number;
 }
+
+type ExtensionRefreshTarget = 'todo' | 'reminder';
+const EXTENSION_REFRESH_TARGETS = new Set<ExtensionRefreshTarget>(['todo', 'reminder']);
 
 function parseEmailDraft(content: string): ParsedEmailDraft | null {
   const match = content.match(EMAIL_DRAFT_PATTERN);
@@ -142,6 +165,66 @@ function parsePiazzaCourseMetadata(content: string): ParsedPiazzaCourseMetadata 
   };
 }
 
+function getEmailDraftPayload(message: AssistantMessageLike): ParsedEmailDraftPayload | null {
+  if (
+    message.assistantPayload?.type === 'email_draft' &&
+    message.assistantPayload.subject &&
+    message.assistantPayload.body
+  ) {
+    return {
+      subject: message.assistantPayload.subject,
+      body: message.assistantPayload.body,
+      recipient: message.assistantPayload.recipient
+        ? {
+            name: message.assistantPayload.recipient.name ?? '',
+            email: message.assistantPayload.recipient.email,
+            role: message.assistantPayload.recipient.role ?? '',
+          }
+        : null,
+    };
+  }
+
+  const parsedDraft = parseEmailDraft(message.content);
+  if (!parsedDraft) {
+    return null;
+  }
+
+  return {
+    ...parsedDraft,
+    recipient: parseEmailRecipient(message.content),
+  };
+}
+
+function getPiazzaDraftPayload(message: AssistantMessageLike): ParsedPiazzaDraftPayload | null {
+  if (
+    message.assistantPayload?.type === 'piazza_draft' &&
+    message.assistantPayload.title &&
+    message.assistantPayload.body
+  ) {
+    return {
+      title: message.assistantPayload.title,
+      body: message.assistantPayload.body,
+      course: message.assistantPayload.course
+        ? {
+            canvasCourseId: message.assistantPayload.course.canvasCourseId,
+            courseName: message.assistantPayload.course.courseName,
+            piazzaCanvasUrl: message.assistantPayload.course.piazzaCanvasUrl,
+          }
+        : null,
+    };
+  }
+
+  const parsedDraft = parsePiazzaDraft(message.content);
+  if (!parsedDraft) {
+    return null;
+  }
+
+  return {
+    ...parsedDraft,
+    course: parsePiazzaCourseMetadata(message.content),
+  };
+}
+
 function parseCanvasCourseId(url: string | null | undefined): number | null {
   if (!url) {
     return null;
@@ -154,6 +237,38 @@ function parseCanvasCourseId(url: string | null | undefined): number | null {
 
   const parsedId = Number(match[1]);
   return Number.isNaN(parsedId) ? null : parsedId;
+}
+
+function requestExtensionUiRefresh(
+  targets: ExtensionRefreshTarget[] = ['todo', 'reminder']
+): void {
+  if (window.self === window.top || !window.parent) {
+    return;
+  }
+
+  window.parent.postMessage(
+    {
+      type: 'REFRESH_EXTENSION_UI',
+      targets,
+    },
+    '*'
+  );
+}
+
+function getExtensionRefreshTargets(uiEffects: ChatUiEffect[] | undefined): ExtensionRefreshTarget[] {
+  const refreshTargets = new Set<ExtensionRefreshTarget>();
+
+  for (const effect of uiEffects ?? []) {
+    if (effect?.action !== 'refresh') {
+      continue;
+    }
+
+    if (EXTENSION_REFRESH_TARGETS.has(effect.target as ExtensionRefreshTarget)) {
+      refreshTargets.add(effect.target as ExtensionRefreshTarget);
+    }
+  }
+
+  return [...refreshTargets];
 }
 
 function buildGmailComposeUrl(draft: EmailDraftComposer): string {
@@ -176,7 +291,11 @@ function buildOutlookComposeUrl(draft: EmailDraftComposer): string {
     body: draft.body,
   });
 
-  return `https://outlook.office.com/mail/deeplink/compose?${params.toString()}`;
+  // Outlook compose links are more reliable when spaces stay percent-encoded
+  // instead of using the `+` form emitted by URLSearchParams.
+  const query = params.toString().replace(/\+/g, '%20');
+
+  return `https://outlook.office.com/mail/deeplink/compose?${query}`;
 }
 
 function getChromeRuntimeApi() {
@@ -243,6 +362,12 @@ function getSelectableRecipients(contactInfo: CourseContactInfo | null): CourseC
     seen.add(key);
     return true;
   });
+}
+
+function hasKnownRecipient(contactInfo: CourseContactInfo | null): boolean {
+  return Boolean(
+    getSuggestedRecipient(contactInfo) || getSelectableRecipients(contactInfo).length > 0
+  );
 }
 
 function escapeRegExp(value: string): string {
@@ -443,6 +568,18 @@ export default function Chat() {
     currentPageMetadata?.url || document.referrer || null
   );
 
+  const refreshCourseContactInfo = async (
+    canvasCourseId: number
+  ): Promise<CourseContactInfo | null> => {
+    try {
+      const refreshedContactInfo = await getCourseContactInfo(canvasCourseId);
+      setCourseContactInfo(refreshedContactInfo);
+      return refreshedContactInfo;
+    } catch {
+      return null;
+    }
+  };
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, draftComposer, piazzaDraftComposer]);
@@ -597,11 +734,51 @@ export default function Chat() {
         pageContext: pageContextSnapshot.content || currentPageContext || undefined,
       });
 
-      if (!threadId) {
+      if (!threadId && response.threadId !== null) {
         setThreadId(String(response.threadId));
       }
 
-      setMessages(response.messages);
+      if (response.messages.length > 0) {
+        setMessages(response.messages);
+      } else if (response.answer) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now() + 1,
+            role: 'assistant',
+            content: response.answer,
+            createdAt: new Date().toISOString(),
+            assistantPayload: response.assistantPayload ?? null,
+          },
+        ]);
+      }
+
+      const latestAssistantMessage = [...response.messages]
+        .reverse()
+        .find((message) => message.role === 'assistant');
+      const latestAssistant = {
+        content: latestAssistantMessage?.content || response.answer || '',
+        assistantPayload: latestAssistantMessage?.assistantPayload || response.assistantPayload || null,
+      };
+      const parsedLatestEmailDraft = getEmailDraftPayload(latestAssistant);
+      const refreshTargets = getExtensionRefreshTargets(response.uiEffects);
+      const parsedLatestRecipient = parsedLatestEmailDraft?.recipient || null;
+
+      if (refreshTargets.length > 0) {
+        requestExtensionUiRefresh(refreshTargets);
+      }
+
+      if (parsedLatestRecipient?.email) {
+        setLastRecipientEmail(parsedLatestRecipient.email);
+      }
+
+      if (
+        canvasCourseId &&
+        parsedLatestEmailDraft &&
+        (!parsedLatestRecipient?.email || !hasKnownRecipient(courseContactInfo))
+      ) {
+        void refreshCourseContactInfo(canvasCourseId);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send message');
       setMessages((prev) => prev.filter((msg) => msg.id !== userMessage.id));
@@ -628,21 +805,32 @@ export default function Chat() {
     setIsOpeningPiazzaDraft(false);
   };
 
-  const handleOpenDraftComposer = (message: Message) => {
-    const parsedDraft = parseEmailDraft(message.content);
+  const handleOpenDraftComposer = async (message: Message) => {
+    const parsedDraft = getEmailDraftPayload(message);
     if (!parsedDraft) {
       return;
     }
-    const parsedRecipient = parseEmailRecipient(message.content);
+    const parsedRecipient = parsedDraft.recipient;
+    let effectiveContactInfo = courseContactInfo;
 
-    const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(courseContactInfo);
+    if (
+      !parsedRecipient?.email &&
+      currentCanvasCourseId &&
+      !lastRecipientEmail &&
+      !hasKnownRecipient(courseContactInfo)
+    ) {
+      effectiveContactInfo =
+        (await refreshCourseContactInfo(currentCanvasCourseId)) || courseContactInfo;
+    }
+
+    const fallbackRecipient = lastRecipientEmail || getSuggestedRecipient(effectiveContactInfo);
 
     setDraftComposer({
       sourceMessageId: message.id,
       to:
         parsedRecipient?.email ||
         inferDraftRecipient(
-          courseContactInfo,
+          effectiveContactInfo,
           messages,
           message,
           parsedDraft,
@@ -657,11 +845,11 @@ export default function Chat() {
   };
 
   const handleOpenPiazzaDraftComposer = (message: Message) => {
-    const parsedDraft = parsePiazzaDraft(message.content);
+    const parsedDraft = getPiazzaDraftPayload(message);
     if (!parsedDraft) {
       return;
     }
-    const parsedCourseMetadata = parsePiazzaCourseMetadata(message.content);
+    const parsedCourseMetadata = parsedDraft.course;
 
     setPiazzaDraftComposer({
       sourceMessageId: message.id,
@@ -816,9 +1004,9 @@ export default function Chat() {
       <div className="chat-messages">
         {messages.map((message) => {
           const parsedEmailDraft =
-            message.role === 'assistant' ? parseEmailDraft(message.content) : null;
+            message.role === 'assistant' ? getEmailDraftPayload(message) : null;
           const parsedPiazzaDraft =
-            message.role === 'assistant' ? parsePiazzaDraft(message.content) : null;
+            message.role === 'assistant' ? getPiazzaDraftPayload(message) : null;
 
           return (
             <div

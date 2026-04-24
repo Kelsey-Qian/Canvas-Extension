@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 import uvicorn
 import os
+import logging
 
 from app.database import get_db, engine
 from app.api.routes.chat import router as chat_router
@@ -12,6 +13,9 @@ from app.api.routes.piazza_folder_selection import (
     router as piazza_folder_selection_router,
 )
 from app.core.config import settings
+from app.llm.phi_middleware import anonymize_for_llm
+
+logger = logging.getLogger(__name__)
 
 # Initialize LangSmith tracing
 if settings.langsmith_tracing and settings.langsmith_tracing.lower() == "true":
@@ -55,6 +59,17 @@ async def root():
 @app.get("/health")
 async def health_check():
     return {"status": "ok"}
+
+@app.on_event("startup")
+async def warm_phi_anonymizer():
+    try:
+        anonymize_for_llm(
+            "Warmup request for Presidio. Contact student@example.com on 2026-04-24."
+        )
+        logger.info("PHI anonymizer warm-up complete")
+    except Exception:
+        logger.exception("PHI anonymizer warm-up failed")
+        raise
 
 @app.get("/db/test")
 async def test_database_connection(db: Session = Depends(get_db)):

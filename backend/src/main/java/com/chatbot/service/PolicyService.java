@@ -159,19 +159,43 @@ public class PolicyService {
 
     /**
      * Returns all cached policy documents for a specific course by Canvas course ID.
+     * Automatically syncs from Canvas if data is older than 2 weeks or if no data exists.
      *
      * @param canvasCourseId The Canvas course ID
      * @return List of policy response payloads
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<PolicyResponse> getCoursePoliciesByCanvasId(Long canvasCourseId) {
         Course course = courseRepository.findByCanvasCourseId(canvasCourseId)
             .orElseThrow(() -> new IllegalArgumentException("Course not found: " + canvasCourseId));
 
-        return courseDocumentRepository.findByCourse(course)
-            .stream()
+        List<CourseDocument> documents = courseDocumentRepository.findByCourse(course);
+
+        // Auto-sync if no data exists or if data is older than 2 weeks
+        if (shouldAutoSync(documents)) {
+            System.out.println("Auto-syncing policies for course " + canvasCourseId + " (data is stale or missing)");
+            return syncPoliciesFromCanvas(canvasCourseId);
+        }
+
+        return documents.stream()
             .map(this::toResponse)
             .toList();
+    }
+
+    /**
+     * Checks if policy documents should be auto-synced.
+     * Returns true if no documents exist or if any document is older than 2 weeks.
+     */
+    private boolean shouldAutoSync(List<CourseDocument> documents) {
+        if (documents == null || documents.isEmpty()) {
+            return true;
+        }
+
+        LocalDateTime twoWeeksAgo = LocalDateTime.now().minusWeeks(2);
+
+        // Check if any document has lastSynced older than 2 weeks
+        return documents.stream()
+            .anyMatch(doc -> doc.getLastSynced() == null || doc.getLastSynced().isBefore(twoWeeksAgo));
     }
 
     /**

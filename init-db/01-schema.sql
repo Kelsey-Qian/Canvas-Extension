@@ -188,13 +188,15 @@ CREATE TABLE IF NOT EXISTS course_document (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     course_id BIGINT NOT NULL,
     source_type VARCHAR(50) NOT NULL,
-    source_identifier VARCHAR(255),
+    source_identifier VARCHAR(255) NOT NULL,
     title VARCHAR(255) NOT NULL,
     content_text LONGTEXT NOT NULL,
     source_url VARCHAR(512),
     last_synced DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT uk_course_document_source
+        UNIQUE KEY (course_id, source_type, source_identifier),
     CONSTRAINT fk_course_document_course
         FOREIGN KEY (course_id) REFERENCES course(id) ON DELETE CASCADE
 );

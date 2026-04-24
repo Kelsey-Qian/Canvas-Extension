@@ -1,5 +1,6 @@
-from pydantic import BaseModel
-from typing import Optional, List
+from typing import Any, List, Optional
+
+from pydantic import BaseModel, Field
 
 class ChatRequest(BaseModel):
     """
@@ -31,7 +32,10 @@ class ChatResponse(BaseModel):
     - threadId: UUID of the conversation (for subsequent messages)
     - answer: AI assistant's response
     - citations: Source references
+    - uiEffects: Structured client-side UI updates to apply after successful mutations
     """
     threadId: str
     answer: str
-    citations: List[str] = []
+    citations: List[str] = Field(default_factory=list)
+    assistantPayload: Optional[dict[str, Any]] = None
+    uiEffects: List[dict[str, str]] = Field(default_factory=list)

@@ -3,6 +3,7 @@ from langchain.agents.middleware import SummarizationMiddleware
 from langgraph.checkpoint.memory import InMemorySaver
 from app.prompts.chat_prompt import SYSTEM_PROMPT
 from app.core.config import settings
+from app.tools.page_tools import get_current_canvas_page
 from app.tools.policy_tools import (
     get_course_contact_info,
     get_course_list,
@@ -24,6 +25,7 @@ from app.tools.reminder_tools import (
     get_reminder_rule,
     update_reminder_rule,
 )
+from app.tools.draft_tools import draft_course_email, draft_piazza_post
 
 _checkpointer = InMemorySaver()
 
@@ -37,6 +39,7 @@ def get_chat_agent():
     return create_agent(
         model=settings.model_name,
         tools=[
+            get_current_canvas_page,
             get_course_list,
             get_course_policy,
             get_course_contact_info,
@@ -53,6 +56,8 @@ def get_chat_agent():
             get_reminder_rule,
             update_reminder_rule,
             dismiss_reminder,
+            draft_course_email,
+            draft_piazza_post,
         ],
         system_prompt=SYSTEM_PROMPT,
         checkpointer=_checkpointer,
