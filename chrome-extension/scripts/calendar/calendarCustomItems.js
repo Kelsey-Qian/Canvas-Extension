@@ -1,3 +1,5 @@
+/* global fetchUserTasks */
+
 const createTaskElement = (task) => {
     const isCompleted = task.status === 'completed';
     const dueDate = task.due_date ? new Date(task.due_date) : null;
